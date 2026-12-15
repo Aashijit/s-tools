@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+/* Sunflower Tools — black & white, with a touch of sunflower. */
+@theme inline {
+  --color-ink: #0a0a0a;
+  --color-paper: #ffffff;
+  --color-mute: #6b6b6b;
+  --color-line: #e6e6e6;
+  --color-soft: #f5f5f4;
+  --color-sun: #ffc20e;      /* petal */
+  --color-sun-deep: #f0a500; /* petal shadow */
+  --color-sun-soft: #fff6d6; /* pollen wash */
+  --color-seed: #3b2a1a;     /* flower centre */
+  --color-danger: #c62828;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  overscroll-behavior-y: none;
+}
+
+@layer components {
+  /* Buttons: big, obvious, thumb-sized (≥ 52px). */
+  .btn {
+    @apply inline-flex min-h-13 select-none items-center justify-center gap-2 rounded-2xl px-5
+      text-base font-semibold transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40
+      focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-sun;
+  }
+  .btn-primary { @apply bg-ink text-paper hover:bg-black; }
+  .btn-sun     { @apply bg-sun text-ink hover:bg-sun-deep; }
+  .btn-outline { @apply border-2 border-ink bg-paper text-ink hover:bg-soft; }
+  .btn-ghost   { @apply bg-soft text-ink hover:bg-line; }
+  .btn-danger  { @apply border-2 border-danger bg-paper text-danger hover:bg-red-50; }
+  .btn-icon    { @apply min-h-11 min-w-11 rounded-full px-0; }
+
+  .field-label { @apply mb-1.5 block text-sm font-semibold text-ink; }
+  .field-hint  { @apply mt-1 text-xs text-mute; }
+  .input {
+    @apply block min-h-13 w-full rounded-2xl border-2 border-line bg-paper px-4 text-base text-ink
+      placeholder:text-mute/70 outline-none transition focus:border-ink;
+  }
+  textarea.input { @apply py-3; }
+  select.input   { @apply appearance-none bg-[length:20px] bg-[right_14px_center] bg-no-repeat pr-11; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a0a0a' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+
+  .chip {
+    @apply inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-2 border-line bg-paper px-4
+      text-sm font-medium text-ink transition active:scale-[0.97];
+  }
+  .chip-on { @apply border-ink bg-ink text-paper; }
+
+  .card { @apply rounded-3xl border-2 border-line bg-paper; }
+}
+
+/* Hide scrollbars on horizontal chip rows. */
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }

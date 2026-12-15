@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "sunflower",
+      "credentials": [{ "accessKey": "sunflower", "secretKey": "sunflower-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
