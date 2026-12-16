@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import Link from "next/link";
 import { SunflowerMark } from "@/components/Logo";
+import { ChevronRight } from "@/components/icons";
 import { PageHeader } from "@/components/PageHeader";
 import { Bar } from "@/components/Skeleton";
 import { requireUser } from "@/lib/auth";
@@ -50,6 +52,17 @@ async function Account() {
           </div>
         ))}
       </div>
+
+      <section>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-mute">Patients</h2>
+        <Link href="/account/prescription-pad" className="card flex items-center gap-3 px-5 py-4 active:bg-soft">
+          <span className="flex-1">
+            <span className="block font-semibold">Prescription pad</span>
+            <span className="block text-sm text-mute">Name, degrees, registration no. and clinic printed on PDFs</span>
+          </span>
+          <ChevronRight className="text-mute" />
+        </Link>
+      </section>
 
       <section>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-mute">Family members</h2>

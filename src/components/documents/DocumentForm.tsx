@@ -2,13 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { fieldSuggestions, type CategoryOption, type Member } from "@/lib/constants";
-import { formatBytes } from "@/lib/format";
-import { prepareImage } from "@/lib/image";
-import {
-  CameraIcon, ChevronLeft, ChevronRight, ImageIcon, PdfIcon, StarIcon, XIcon,
-} from "@/components/icons";
+import { StarIcon, XIcon } from "@/components/icons";
+import { PhotoPagesEditor, usePhotoPages, usePickers } from "@/components/PhotoPages";
 import { Field, SectionTitle } from "@/components/FormBits";
 import { DateInput } from "@/components/DateInput";
 import { CategoryPicker, MemberPicker } from "./Pickers";
@@ -29,20 +26,6 @@ export type FormInitial = {
   tags: string[];
   fields: { label: string; value: string }[];
   files: { id: string; mime_type: string; original_name: string | null; size_bytes: number; has_thumb: boolean }[];
-};
-
-type Page = {
-  key: string;
-  serverId?: string;
-  mime: string;
-  name: string;
-  size: number;
-  preview: string | null;
-  blob?: Blob;
-  thumb?: Blob;
-  width?: number;
-  height?: number;
-  processing?: boolean;
 };
 
 type Detail = { key: string; label: string; value: string };
@@ -81,31 +64,12 @@ export function DocumentForm({
   const [details, setDetails] = useState<Detail[]>(() =>
     (initial?.fields ?? []).map((d) => ({ key: uid(), label: d.label, value: d.value })),
   );
-  const [pages, setPages] = useState<Page[]>(
-    () =>
-      initial?.files.map((file) => ({
-        key: file.id,
-        serverId: file.id,
-        mime: file.mime_type,
-        name: file.original_name ?? "",
-        size: file.size_bytes,
-        preview: file.mime_type.startsWith("image/")
-          ? `/api/files/${file.id}${file.has_thumb ? "?thumb=1" : ""}`
-          : null,
-      })) ?? [],
-  );
-  const [removed, setRemoved] = useState<string[]>([]);
   const [docId, setDocId] = useState<string | null>(initial?.id ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-
-  const cameraRef = useRef<HTMLInputElement>(null);
-  const galleryRef = useRef<HTMLInputElement>(null);
-  const pdfRef = useRef<HTMLInputElement>(null);
-  const objectUrls = useRef<string[]>([]);
-
-  useEffect(() => () => objectUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  const pageState = usePhotoPages(initial?.files, "/api/files", () => setDirty(true));
+  const pickers = usePickers(pageState.add);
 
   useEffect(() => {
     if (!dirty) return;
@@ -118,64 +82,6 @@ export function DocumentForm({
     setF((prev) => ({ ...prev, [k]: v }));
     setDirty(true);
   };
-
-  /* ── Pages ── */
-
-  async function addFiles(list: FileList | null) {
-    if (!list?.length) return;
-    setError(null);
-    setDirty(true);
-    const files = Array.from(list);
-
-    for (const file of files) {
-      const key = uid();
-      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-
-      if (isPdf) {
-        setPages((p) => [...p, { key, mime: "application/pdf", name: file.name, size: file.size, preview: null, blob: file }]);
-        continue;
-      }
-      if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) {
-        setError(`“${file.name}” isn’t a photo or PDF.`);
-        continue;
-      }
-
-      setPages((p) => [...p, { key, mime: "image/jpeg", name: file.name, size: file.size, preview: null, processing: true }]);
-      try {
-        const img = await prepareImage(file);
-        const preview = URL.createObjectURL(img.thumb);
-        objectUrls.current.push(preview);
-        setPages((p) =>
-          p.map((pg) =>
-            pg.key === key
-              ? { ...pg, processing: false, preview, blob: img.file, thumb: img.thumb, width: img.width, height: img.height, size: img.file.size }
-              : pg,
-          ),
-        );
-      } catch {
-        setPages((p) => p.filter((pg) => pg.key !== key));
-        setError(`Couldn’t read “${file.name}”. Try a JPEG or PNG photo.`);
-      }
-    }
-  }
-
-  function removePage(key: string) {
-    const page = pages.find((p) => p.key === key);
-    if (page?.serverId) setRemoved((r) => [...r, page.serverId!]);
-    setPages((p) => p.filter((pg) => pg.key !== key));
-    setDirty(true);
-  }
-
-  function movePage(index: number, dir: -1 | 1) {
-    setPages((p) => {
-      const next = [...p];
-      const j = index + dir;
-      if (j < 0 || j >= next.length) return p;
-      [next[index], next[j]] = [next[j], next[index]];
-      return next;
-    });
-    setDirty(true);
-  }
 
   /* ── Save ── */
 
@@ -197,14 +103,14 @@ export function DocumentForm({
       document.getElementById(`detail-${blank.key}`)?.focus();
       return;
     }
-    if (pages.some((p) => p.processing)) return;
+    if (pageState.processing) return;
 
     const payload = {
       ...f,
       holder_id: f.holder_id || null,
       tags,
       fields: details.map(({ label, value }) => ({ label, value })),
-      removeFileIds: removed,
+      removeFileIds: pageState.removed,
     };
 
     try {
@@ -221,39 +127,10 @@ export function DocumentForm({
       if (!res.ok) throw new Error(data.error || "Could not save. Please try again.");
       id = data.id as string;
       setDocId(id);
-      setRemoved([]);
+      pageState.clearRemoved();
 
-      // 2. Upload new pages (one by one, so a bad connection only retries what failed)
-      const pending = pages.filter((p) => !p.serverId);
-      const uploaded = new Map<string, string>();
-      for (let i = 0; i < pending.length; i++) {
-        const page = pending[i];
-        setBusy(`Uploading page ${i + 1} of ${pending.length}…`);
-        const body = new FormData();
-        const ext = page.mime === "application/pdf" ? "pdf" : "jpg";
-        const name = page.name.replace(/\.[^.]+$/, "") || `page-${i + 1}`;
-        body.append("file", page.blob!, `${name}.${ext}`);
-        if (page.thumb) body.append("thumb", page.thumb, "thumb.jpg");
-        if (page.width) body.append("width", String(page.width));
-        if (page.height) body.append("height", String(page.height));
-
-        const up = await fetch(`/api/documents/${id}/files`, { method: "POST", body });
-        const upData = await up.json().catch(() => ({}));
-        if (!up.ok) throw new Error(upData.error || `Page ${i + 1} failed to upload. Tap Save to retry.`);
-        uploaded.set(page.key, upData.id);
-        setPages((p) => p.map((pg) => (pg.key === page.key ? { ...pg, serverId: upData.id } : pg)));
-      }
-
-      // 3. Save page order
-      const order = pages.map((p) => p.serverId ?? uploaded.get(p.key)).filter(Boolean);
-      if (order.length > 1) {
-        setBusy("Finishing…");
-        await fetch(`/api/documents/${id}/files`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order }),
-        });
-      }
+      // 2. Upload new pages, then save their order
+      await pageState.upload(`/api/documents/${id}/files`, setBusy);
 
       setDirty(false);
       router.replace(`/documents/${id}`);
@@ -264,7 +141,7 @@ export function DocumentForm({
     }
   }
 
-  const processing = pages.some((p) => p.processing);
+  const { pages, processing } = pageState;
 
   return (
     <form onSubmit={save} className="space-y-8 pb-28" noValidate>
@@ -272,75 +149,11 @@ export function DocumentForm({
       <section>
         <SectionTitle title="Pages" note={pages.length ? `${pages.length} ${pages.length === 1 ? "page" : "pages"}` : undefined} />
 
-        {pages.length > 0 && (
-          <ol className="mb-4 grid grid-cols-3 gap-3">
-            {pages.map((page, i) => (
-              <li key={page.key} className="relative">
-                <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border-2 border-line bg-soft">
-                  {page.processing ? (
-                    <div className="flex h-full items-center justify-center text-xs text-mute">Preparing…</div>
-                  ) : page.preview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={page.preview} alt={`Page ${i + 1}`} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full flex-col items-center justify-center gap-1 p-2 text-center">
-                      <PdfIcon size={34} />
-                      <span className="line-clamp-2 break-all text-[10px] text-mute">{page.name}</span>
-                      <span className="text-[10px] text-mute">{formatBytes(page.size)}</span>
-                    </div>
-                  )}
-                  <span className="absolute left-1.5 top-1.5 rounded-full bg-ink px-2 py-0.5 text-[11px] font-bold text-paper">
-                    {i + 1}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removePage(page.key)}
-                    aria-label={`Remove page ${i + 1}`}
-                    className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-paper text-ink shadow"
-                  >
-                    <XIcon size={16} strokeWidth={2.5} />
-                  </button>
-                </div>
-                {pages.length > 1 && (
-                  <div className="mt-1.5 flex justify-between">
-                    <button type="button" disabled={i === 0} onClick={() => movePage(i, -1)} aria-label={`Move page ${i + 1} earlier`}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-soft disabled:opacity-25">
-                      <ChevronLeft size={18} />
-                    </button>
-                    <button type="button" disabled={i === pages.length - 1} onClick={() => movePage(i, 1)} aria-label={`Move page ${i + 1} later`}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-soft disabled:opacity-25">
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-
-        <div className="grid gap-3">
-          <button type="button" onClick={() => cameraRef.current?.click()} className="btn btn-sun w-full text-lg">
-            <CameraIcon /> {pages.length ? "Take another page" : "Take a photo"}
-          </button>
-          <div className="grid grid-cols-2 gap-3">
-            <button type="button" onClick={() => galleryRef.current?.click()} className="btn btn-outline">
-              <ImageIcon size={20} /> Photos
-            </button>
-            <button type="button" onClick={() => pdfRef.current?.click()} className="btn btn-outline">
-              <PdfIcon size={20} /> PDF
-            </button>
-          </div>
-          <p className="field-hint text-center">
-            Multi-page document? Take one photo per page. You can reorder them afterwards.
-          </p>
-        </div>
-
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <input ref={galleryRef} type="file" accept="image/*" multiple hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <input ref={pdfRef} type="file" accept="application/pdf,.pdf" multiple hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+        <PhotoPagesEditor
+          state={pageState}
+          pickers={pickers}
+          hint="Multi-page document? Take one photo per page. You can reorder them afterwards."
+        />
       </section>
 
       {/* ───── Basics ───── */}
@@ -418,8 +231,8 @@ export function DocumentForm({
       {/* ───── Sticky save bar ───── */}
       <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-line bg-paper">
         <div className="mx-auto max-w-xl px-5 py-3">
-          {error && (
-            <p role="alert" className="mb-3 rounded-2xl bg-sun-soft px-4 py-3 text-sm font-medium">{error}</p>
+          {(error ?? pageState.error) && (
+            <p role="alert" className="mb-3 rounded-2xl bg-sun-soft px-4 py-3 text-sm font-medium">{error ?? pageState.error}</p>
           )}
           <div className="grid grid-cols-[1fr_2fr] gap-3">
             <Link href={editing ? `/documents/${initial!.id}` : "/documents"} className="btn btn-outline">Cancel</Link>

@@ -11,6 +11,11 @@ A mobile-first collection of everyday tools. Black & white, with a touch of sunf
 - **Earnings** (for doctors): add engagements (chambers paid per patient minus commission,
   hourly duties, monthly salary, OT by the hour or a fixed fee), plan them weekly or on specific
   dates, see clashes, log patients/hours on the calendar, and track earned vs. planned per month.
+- **Patients** (for doctors): "Log patient record" → pick a patient (search by name or phone) or
+  add one on the spot → snap the paper prescription, or write one in the app (medicines with
+  one-tap dose timings, advice, follow-up; "Repeat last prescription"). Written prescriptions are
+  printed on your prescription pad as a PDF and shared through the phone's share sheet
+  (WhatsApp, email…). Each patient has a full visit history.
 - *More coming soon.*
 
 **Stack:** Next.js 16 (App Router, Cache Components) · PostgreSQL with raw SQL (`pg`) ·
@@ -55,6 +60,10 @@ src/lib/
   documents.ts        All document SQL: search, CRUD, tags, files
   earnings-core.ts    Earnings maths shared by server & client: calendar expansion, pay, overlaps
   earnings.ts         All earnings SQL: engagements, weekly slots, sessions, conflict check
+  patients.ts         All patients SQL: patients, records, record files, prescription pad
+  patients-core.ts    Patients helpers shared by server & client (age, medicine presets)
+  prescription-pdf.ts Builds the prescription PDF (pdf-lib)
+  uploads.ts          Checked file upload shared by Documents and Patients
   storage.ts          S3 put/get/delete
   image.ts            In-browser photo resize (≤2400px JPEG + 480px thumbnail)
 src/app/

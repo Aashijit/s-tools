@@ -2,10 +2,11 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Wordmark } from "@/components/Logo";
 import { Bar } from "@/components/Skeleton";
-import { ChevronRight, FileIcon, SparkIcon, WalletIcon } from "@/components/icons";
+import { ChevronRight, FileIcon, PatientsIcon, SparkIcon, WalletIcon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { documentStats } from "@/lib/documents";
 import { loadCalendar } from "@/lib/earnings";
+import { patientStats } from "@/lib/patients";
 import { formatMoney, monthEnd, monthOf, monthStart, summarizeMonth } from "@/lib/earnings-core";
 import { todayISO } from "@/lib/format";
 
@@ -26,9 +27,10 @@ async function Home() {
   const user = await requireUser();
   const today = todayISO();
   const ym = monthOf(today);
-  const [stats, cal] = await Promise.all([
+  const [stats, cal, patients] = await Promise.all([
     documentStats(user.id),
     loadCalendar(user.id, monthStart(ym), monthEnd(ym)),
+    patientStats(user.id),
   ]);
   const earnings = summarizeMonth(cal.engagements, cal.occurrences, ym, today).totals;
   // "Dr Asha Rao" → "Asha": skip a leading title.
@@ -61,6 +63,21 @@ async function Home() {
       <section>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-mute">Your tools</h2>
         <div className="grid gap-3">
+          <Link href="/patients" className="card group flex items-center gap-4 p-5 active:scale-[0.99] active:bg-soft">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-ink text-sun">
+              <PatientsIcon size={28} />
+            </span>
+            <span className="flex-1">
+              <span className="block text-lg font-bold">Patients</span>
+              <span className="block text-sm text-mute">
+                {patients.patients === 0
+                  ? "Patient history and prescriptions"
+                  : `${patients.patients} patient${patients.patients === 1 ? "" : "s"}${patients.today ? ` · ${patients.today} logged today` : ""}`}
+              </span>
+            </span>
+            <ChevronRight className="text-mute" />
+          </Link>
+
           <Link href="/documents" className="card group flex items-center gap-4 p-5 active:scale-[0.99] active:bg-soft">
             <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-ink text-sun">
               <FileIcon size={28} />
@@ -105,9 +122,14 @@ async function Home() {
         </div>
       </section>
 
-      <Link href="/documents/new" className="btn btn-sun w-full text-lg">
-        + Add a document
-      </Link>
+      <div className="grid gap-3">
+        <Link href="/patients/log" className="btn btn-sun w-full text-lg">
+          + Log patient record
+        </Link>
+        <Link href="/documents/new" className="btn btn-outline w-full">
+          + Add a document
+        </Link>
+      </div>
     </div>
   );
 }

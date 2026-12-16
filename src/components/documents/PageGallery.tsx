@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { DocumentFile } from "@/lib/documents";
 import { formatBytes } from "@/lib/format";
 import { DownloadIcon, PdfIcon, XIcon } from "@/components/icons";
 
-export function PageGallery({ files }: { files: DocumentFile[] }) {
+type GalleryFile = { id: string; mime_type: string; original_name: string | null; size_bytes: number };
+
+/** `fileBase` is the route that serves the files (documents: /api/files). */
+export function PageGallery({ files, fileBase = "/api/files" }: { files: GalleryFile[]; fileBase?: string }) {
   const [index, setIndex] = useState(0);
   const [zoom, setZoom] = useState<string | null>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -42,10 +44,10 @@ export function PageGallery({ files }: { files: DocumentFile[] }) {
         {files.map((f, i) => (
           <div key={f.id} className="w-full shrink-0 snap-center px-5">
             {f.mime_type.startsWith("image/") ? (
-              <button type="button" onClick={() => setZoom(`/api/files/${f.id}`)} className="block w-full" aria-label={`Open page ${i + 1} full screen`}>
+              <button type="button" onClick={() => setZoom(`${fileBase}/${f.id}`)} className="block w-full" aria-label={`Open page ${i + 1} full screen`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`/api/files/${f.id}`}
+                  src={`${fileBase}/${f.id}`}
                   alt={`Page ${i + 1}`}
                   loading={i === 0 ? "eager" : "lazy"}
                   className="max-h-[60dvh] w-full rounded-3xl border-2 border-line bg-soft object-contain"
@@ -56,7 +58,7 @@ export function PageGallery({ files }: { files: DocumentFile[] }) {
                 <PdfIcon size={56} />
                 <p className="max-w-full truncate font-semibold">{f.original_name ?? "PDF document"}</p>
                 <p className="text-sm text-mute">{formatBytes(f.size_bytes)}</p>
-                <a href={`/api/files/${f.id}`} target="_blank" rel="noopener" className="btn btn-primary">
+                <a href={`${fileBase}/${f.id}`} target="_blank" rel="noopener" className="btn btn-primary">
                   Open PDF
                 </a>
               </div>
@@ -81,7 +83,7 @@ export function PageGallery({ files }: { files: DocumentFile[] }) {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium text-mute">Page {index + 1} of {files.length}</span>
-          <a href={`/api/files/${files[index]?.id}?download=1`} className="btn btn-ghost btn-icon" aria-label="Download this page">
+          <a href={`${fileBase}/${files[index]?.id}?download=1`} className="btn btn-ghost btn-icon" aria-label="Download this page">
             <DownloadIcon size={20} />
           </a>
         </div>

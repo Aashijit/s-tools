@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import {
-  CalendarIcon, FileIcon, HomeIcon, ListIcon, PlusIcon, SearchIcon, UserIcon, WalletIcon,
+  CalendarIcon, FileIcon, HomeIcon, ListIcon, PatientsIcon, PlusIcon, SearchIcon, UserIcon, WalletIcon,
 } from "./icons";
 
 type Item = { href: string; label: string; Icon: typeof HomeIcon; primary?: boolean; match: (p: string) => boolean };
@@ -28,8 +28,17 @@ const earningsItems: Item[] = [
   { href: "/earnings/engagements", label: "Plans", Icon: ListIcon, match: (p) => p === "/earnings/engagements" },
 ];
 
+const patientItems: Item[] = [
+  home,
+  { href: "/patients", label: "Patients", Icon: PatientsIcon, match: (p) => p.startsWith("/patients") },
+  { href: "/patients/log", label: "Log", Icon: PlusIcon, primary: true, match: (p) => p === "/patients/log" },
+  { href: "/patients?focus=search", label: "Search", Icon: SearchIcon, match: () => false },
+  account,
+];
+
 /** The bar follows the tool you're in; Home and Account show the Documents bar. */
-const itemsFor = (p: string | null) => (p?.startsWith("/earnings") ? earningsItems : documentItems);
+const itemsFor = (p: string | null) =>
+  p?.startsWith("/earnings") ? earningsItems : p?.startsWith("/patients") ? patientItems : documentItems;
 
 export function BottomNav() {
   // The pathname is request data: render the bar without highlight first, then stream it in.
