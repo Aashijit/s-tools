@@ -4,7 +4,8 @@ import { SunflowerMark } from "@/components/Logo";
 import { PageHeader } from "@/components/PageHeader";
 import { Bar } from "@/components/Skeleton";
 import { requireUser } from "@/lib/auth";
-import { documentStats } from "@/lib/documents";
+import { documentStats, listCategories, listMembers } from "@/lib/documents";
+import { CustomCategories, FamilyMembers } from "@/components/documents/ManageLists";
 import { logout } from "../../(auth)/actions";
 
 export const metadata: Metadata = { title: "Account" };
@@ -22,7 +23,9 @@ export default function AccountPage() {
 
 async function Account() {
   const user = await requireUser();
-  const stats = await documentStats(user.id);
+  const [stats, members, categories] = await Promise.all([
+    documentStats(user.id), listMembers(user.id), listCategories(user.id),
+  ]);
   return (
     <div className="space-y-6">
       <div className="card flex items-center gap-4 p-5">
@@ -47,6 +50,16 @@ async function Account() {
           </div>
         ))}
       </div>
+
+      <section>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-mute">Family members</h2>
+        <FamilyMembers members={members} />
+      </section>
+
+      <section>
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-mute">Your categories</h2>
+        <CustomCategories categories={categories} />
+      </section>
 
       <form action={logout}>
         <button type="submit" className="btn btn-outline w-full">Sign out</button>

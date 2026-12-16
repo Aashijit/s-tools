@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton, Bar } from "@/components/Skeleton";
 import { FileIcon, PlusIcon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
-import { listHolders, listTags, searchDocuments } from "@/lib/documents";
+import { listCategories, listMembers, listTags, searchDocuments } from "@/lib/documents";
 import { FilterBar } from "@/components/documents/FilterBar";
 import { SearchBar, SearchBarFallback } from "@/components/documents/SearchBar";
 
@@ -63,10 +63,11 @@ async function Results({ searchParams }: { searchParams: PageProps<"/documents">
   };
   const filtering = Object.values(filters).some((v) => (Array.isArray(v) ? v.length : !!v));
 
-  const [{ items, total }, tags, holders] = await Promise.all([
+  const [{ items, total }, tags, members, categories] = await Promise.all([
     searchDocuments(user.id, { ...filters, limit: PAGE_SIZE * page }),
     listTags(user.id),
-    listHolders(user.id),
+    listMembers(user.id),
+    listCategories(user.id),
   ]);
 
   if (!filtering && total === 0) return <EmptyLibrary />;
@@ -78,7 +79,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/documents">
 
   return (
     <>
-      <FilterBar tags={tags} holders={holders} />
+      <FilterBar tags={tags} members={members} categories={categories} />
       <p className="pt-1 text-sm text-mute" aria-live="polite">
         {total} {total === 1 ? "document" : "documents"}
         {filtering ? " found" : ""}
@@ -92,7 +93,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/documents">
       ) : (
         <ul className="space-y-3">
           {items.map((d) => (
-            <li key={d.id}><DocumentCard doc={d} /></li>
+            <li key={d.id}><DocumentCard doc={d} categories={categories} /></li>
           ))}
         </ul>
       )}

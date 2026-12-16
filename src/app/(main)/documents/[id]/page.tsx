@@ -7,8 +7,8 @@ import { Bar } from "@/components/Skeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { EditIcon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
-import { categoryLabel } from "@/lib/constants";
-import { getDocument } from "@/lib/documents";
+import { categoryLabel, relationLabel } from "@/lib/constants";
+import { getDocument, listCategories } from "@/lib/documents";
 import { formatDate } from "@/lib/format";
 import { DeleteButton, FavoriteButton } from "@/components/documents/DocumentActions";
 import { PageGallery } from "@/components/documents/PageGallery";
@@ -33,26 +33,17 @@ export default function DocumentPage({ params }: PageProps<"/documents/[id]">) {
 async function DocumentView({ params }: { params: PageProps<"/documents/[id]">["params"] }) {
   const user = await requireUser();
   const { id } = await params;
-  const doc = await getDocument(user.id, id);
+  const [doc, categories] = await Promise.all([getDocument(user.id, id), listCategories(user.id)]);
   if (!doc) notFound();
 
-  const money =
-    doc.amount != null
-      ? new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(doc.amount) +
-        (doc.currency ? ` ${doc.currency}` : "")
-      : null;
-
   const rows: [string, string | null][] = [
-    ["Category", categoryLabel(doc.category)],
-    ["Belongs to", doc.holder],
-    ["Document number", doc.doc_number],
-    ["Issued by", doc.issuer],
+    ["Category", categoryLabel(doc.category, categories)],
+    ["Belongs to", doc.holder_name ? `${doc.holder_name} (${relationLabel(doc.holder_relation ?? "other")})` : "Me"],
+    ...doc.fields.map((f) => [f.label, f.value] as [string, string]),
     ["Issue date", doc.issue_date && formatDate(doc.issue_date)],
     ["Valid from", doc.valid_from && formatDate(doc.valid_from)],
     ["Expires on", doc.expiry_date ? formatDate(doc.expiry_date) : "Never"],
     ["Reminder", doc.expiry_date ? `${doc.remind_days} days before` : null],
-    ["Amount", money],
-    ["Original kept at", doc.location],
     ["Uploaded", formatDate(doc.created_at)],
     ["Last changed", formatDate(doc.updated_at)],
   ];
@@ -89,8 +80,8 @@ async function DocumentView({ params }: { params: PageProps<"/documents/[id]">["
         )}
 
         <dl className="card divide-y-2 divide-line">
-          {rows.filter(([, v]) => v).map(([k, v]) => (
-            <div key={k} className="flex justify-between gap-4 px-5 py-3.5">
+          {rows.filter(([, v]) => v).map(([k, v], i) => (
+            <div key={`${k}-${i}`} className="flex justify-between gap-4 px-5 py-3.5">
               <dt className="text-sm text-mute">{k}</dt>
               <dd className="text-right text-sm font-semibold break-words">{v}</dd>
             </div>

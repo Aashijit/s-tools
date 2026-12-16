@@ -2,9 +2,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Wordmark } from "@/components/Logo";
 import { Bar } from "@/components/Skeleton";
-import { ChevronRight, FileIcon, SparkIcon } from "@/components/icons";
+import { ChevronRight, FileIcon, SparkIcon, WalletIcon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { documentStats } from "@/lib/documents";
+import { loadCalendar } from "@/lib/earnings";
+import { formatMoney, monthEnd, monthOf, monthStart, summarizeMonth } from "@/lib/earnings-core";
+import { todayISO } from "@/lib/format";
 
 export default function HomePage() {
   return (
@@ -21,8 +24,16 @@ export default function HomePage() {
 
 async function Home() {
   const user = await requireUser();
-  const stats = await documentStats(user.id);
-  const first = user.name.split(" ")[0];
+  const today = todayISO();
+  const ym = monthOf(today);
+  const [stats, cal] = await Promise.all([
+    documentStats(user.id),
+    loadCalendar(user.id, monthStart(ym), monthEnd(ym)),
+  ]);
+  const earnings = summarizeMonth(cal.engagements, cal.occurrences, ym, today).totals;
+  // "Dr Asha Rao" → "Asha": skip a leading title.
+  const words = user.name.trim().split(/\s+/);
+  const first = (/^(dr|prof|mr|mrs|ms|mx)\.?$/i.test(words[0]) && words[1]) || words[0];
   const attention = stats.expiring + stats.expired;
 
   return (
@@ -60,6 +71,23 @@ async function Home() {
                 {stats.total === 0
                   ? "Scan and store your papers"
                   : `${stats.total} document${stats.total === 1 ? "" : "s"}${stats.favorites ? ` · ${stats.favorites} starred` : ""}`}
+              </span>
+            </span>
+            <ChevronRight className="text-mute" />
+          </Link>
+
+          <Link href="/earnings" className="card group flex items-center gap-4 p-5 active:scale-[0.99] active:bg-soft">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-ink text-sun">
+              <WalletIcon size={28} />
+            </span>
+            <span className="flex-1">
+              <span className="block text-lg font-bold">Earnings</span>
+              <span className="block text-sm text-mute">
+                {cal.engagements.length === 0
+                  ? "Plan chambers, duties and OT"
+                  : earnings.length
+                    ? `${earnings.map((t) => formatMoney(t.earned, t.currency)).join(" + ")} earned this month`
+                    : "Nothing planned this month"}
               </span>
             </span>
             <ChevronRight className="text-mute" />

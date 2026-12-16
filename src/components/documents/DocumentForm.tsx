@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { CATEGORIES } from "@/lib/constants";
+import { fieldSuggestions, type CategoryOption, type Member } from "@/lib/constants";
 import { formatBytes } from "@/lib/format";
 import { prepareImage } from "@/lib/image";
 import {
   CameraIcon, ChevronLeft, ChevronRight, ImageIcon, PdfIcon, StarIcon, XIcon,
 } from "@/components/icons";
+import { Field, SectionTitle } from "@/components/FormBits";
+import { DateInput } from "@/components/DateInput";
+import { CategoryPicker, MemberPicker } from "./Pickers";
 
 /* ───────────────────────── Types ───────────────────────── */
 
@@ -16,19 +19,15 @@ export type FormInitial = {
   id: string;
   title: string;
   category: string;
-  holder: string | null;
-  issuer: string | null;
-  doc_number: string | null;
+  holder_id: string | null;
   issue_date: string | null;
   valid_from: string | null;
   expiry_date: string | null;
   remind_days: number;
-  amount: number | null;
-  currency: string | null;
-  location: string | null;
   notes: string | null;
   is_favorite: boolean;
   tags: string[];
+  fields: { label: string; value: string }[];
   files: { id: string; mime_type: string; original_name: string | null; size_bytes: number; has_thumb: boolean }[];
 };
 
@@ -46,6 +45,8 @@ type Page = {
   processing?: boolean;
 };
 
+type Detail = { key: string; label: string; value: string };
+
 const REMIND_OPTIONS = [7, 14, 30, 60, 90];
 const uid = () => Math.random().toString(36).slice(2);
 
@@ -54,11 +55,13 @@ const uid = () => Math.random().toString(36).slice(2);
 export function DocumentForm({
   initial,
   tagSuggestions,
-  holderSuggestions,
+  categories,
+  members,
 }: {
   initial?: FormInitial;
   tagSuggestions: string[];
-  holderSuggestions: string[];
+  categories: CategoryOption[];
+  members: Member[];
 }) {
   const router = useRouter();
   const editing = !!initial;
@@ -66,20 +69,18 @@ export function DocumentForm({
   const [f, setF] = useState({
     title: initial?.title ?? "",
     category: initial?.category ?? "other",
-    holder: initial?.holder ?? "",
-    issuer: initial?.issuer ?? "",
-    doc_number: initial?.doc_number ?? "",
+    holder_id: initial?.holder_id ?? "",
     issue_date: initial?.issue_date ?? "",
     valid_from: initial?.valid_from ?? "",
     expiry_date: initial?.expiry_date ?? "",
     remind_days: initial?.remind_days ?? 30,
-    amount: initial?.amount?.toString() ?? "",
-    currency: initial?.currency ?? "",
-    location: initial?.location ?? "",
     notes: initial?.notes ?? "",
     is_favorite: initial?.is_favorite ?? false,
   });
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
+  const [details, setDetails] = useState<Detail[]>(() =>
+    (initial?.fields ?? []).map((d) => ({ key: uid(), label: d.label, value: d.value })),
+  );
   const [pages, setPages] = useState<Page[]>(
     () =>
       initial?.files.map((file) => ({
@@ -190,9 +191,21 @@ export function DocumentForm({
       setError("“Valid from” must be before the expiry date.");
       return;
     }
+    const blank = details.find((d) => d.label.trim() && !d.value.trim());
+    if (blank) {
+      setError(`Please fill in “${blank.label.trim()}” or remove it.`);
+      document.getElementById(`detail-${blank.key}`)?.focus();
+      return;
+    }
     if (pages.some((p) => p.processing)) return;
 
-    const payload = { ...f, tags, removeFileIds: removed };
+    const payload = {
+      ...f,
+      holder_id: f.holder_id || null,
+      tags,
+      fields: details.map(({ label, value }) => ({ label, value })),
+      removeFileIds: removed,
+    };
 
     try {
       // 1. Save details
@@ -335,25 +348,19 @@ export function DocumentForm({
         <SectionTitle title="Details" />
         <Field label="Name" htmlFor="title" required>
           <input id="title" value={f.title} onChange={(e) => set("title", e.target.value)}
-            placeholder="e.g. Passport, Car insurance 2026" className="input" autoComplete="off" maxLength={200} />
+            placeholder="e.g. Medical council registration, Passport" className="input" autoComplete="off" maxLength={200} />
         </Field>
 
         <Field label="Category" htmlFor="category">
-          <select id="category" value={f.category} onChange={(e) => set("category", e.target.value)} className="input">
-            {CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>{c.label} · {c.hint}</option>
-            ))}
-          </select>
+          <CategoryPicker id="category" value={f.category} onChange={(v) => set("category", v)} options={categories} />
         </Field>
 
         <Field label="Tags" hint="Type and press Enter. Tags make searching fast.">
           <TagInput value={tags} onChange={(t) => { setTags(t); setDirty(true); }} suggestions={tagSuggestions} />
         </Field>
 
-        <Field label="Belongs to" htmlFor="holder" hint="Who is this document for? Handy for family papers.">
-          <input id="holder" list="holders" value={f.holder} onChange={(e) => set("holder", e.target.value)}
-            placeholder="e.g. Me, Anna, Dad" className="input" autoComplete="off" maxLength={80} />
-          <datalist id="holders">{holderSuggestions.map((h) => <option key={h} value={h} />)}</datalist>
+        <Field label="Belongs to" htmlFor="holder" hint="Whose document is this? Add family members once, then pick them.">
+          <MemberPicker id="holder" value={f.holder_id} onChange={(v) => set("holder_id", v)} members={members} />
         </Field>
       </section>
 
@@ -361,16 +368,16 @@ export function DocumentForm({
       <section className="space-y-4">
         <SectionTitle title="Dates & validity" />
         <Field label="Issue date" htmlFor="issue_date" hint="When the document was issued or signed.">
-          <input id="issue_date" type="date" value={f.issue_date} onChange={(e) => set("issue_date", e.target.value)} className="input" />
+          <DateInput id="issue_date" value={f.issue_date} onChange={(v) => set("issue_date", v)} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Valid from" htmlFor="valid_from">
-            <input id="valid_from" type="date" value={f.valid_from} max={f.expiry_date || undefined}
-              onChange={(e) => set("valid_from", e.target.value)} className="input" />
+            <DateInput id="valid_from" value={f.valid_from} max={f.expiry_date || undefined}
+              onChange={(v) => set("valid_from", v)} />
           </Field>
           <Field label="Expires on" htmlFor="expiry_date" optional>
-            <input id="expiry_date" type="date" value={f.expiry_date} min={f.valid_from || undefined}
-              onChange={(e) => set("expiry_date", e.target.value)} className="input" />
+            <DateInput id="expiry_date" value={f.expiry_date} min={f.valid_from || undefined}
+              onChange={(v) => set("expiry_date", v)} />
           </Field>
         </div>
         {f.expiry_date ? (
@@ -389,39 +396,18 @@ export function DocumentForm({
         )}
       </section>
 
-      {/* ───── More ───── */}
-      <details className="group card p-5" open={!!(f.doc_number || f.issuer || f.amount || f.location || f.notes)}>
-        <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
-          More details
-          <ChevronRight className="transition group-open:rotate-90" />
-        </summary>
-        <div className="mt-5 space-y-4">
-          <Field label="Document number" htmlFor="doc_number" hint="Passport no., policy no., invoice no.…">
-            <input id="doc_number" value={f.doc_number} onChange={(e) => set("doc_number", e.target.value)}
-              className="input" autoComplete="off" autoCapitalize="characters" maxLength={80} />
-          </Field>
-          <Field label="Issued by" htmlFor="issuer">
-            <input id="issuer" value={f.issuer} onChange={(e) => set("issuer", e.target.value)}
-              placeholder="e.g. Tax agency, IKEA, Volvo" className="input" maxLength={120} />
-          </Field>
-          <div className="grid grid-cols-[2fr_1fr] gap-3">
-            <Field label="Amount" htmlFor="amount">
-              <input id="amount" type="number" inputMode="decimal" step="0.01" value={f.amount}
-                onChange={(e) => set("amount", e.target.value)} className="input" />
-            </Field>
-            <Field label="Currency" htmlFor="currency">
-              <input id="currency" value={f.currency} onChange={(e) => set("currency", e.target.value.toUpperCase())}
-                placeholder="SEK" maxLength={3} className="input uppercase" autoCapitalize="characters" />
-            </Field>
-          </div>
-          <Field label="Where is the original?" htmlFor="location" hint="e.g. Blue folder, top drawer">
-            <input id="location" value={f.location} onChange={(e) => set("location", e.target.value)} className="input" maxLength={120} />
-          </Field>
-          <Field label="Notes" htmlFor="notes">
-            <textarea id="notes" rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} className="input" maxLength={5000} />
-          </Field>
-        </div>
-      </details>
+      {/* ───── More details: name + value pairs ───── */}
+      <section className="space-y-4">
+        <SectionTitle title="More details" note="optional" />
+        <DetailsEditor
+          details={details}
+          suggestions={fieldSuggestions(f.category)}
+          onChange={(d) => { setDetails(d); setDirty(true); }}
+        />
+        <Field label="Notes" htmlFor="notes" optional>
+          <textarea id="notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} className="input" maxLength={5000} />
+        </Field>
+      </section>
 
       <button type="button" onClick={() => set("is_favorite", !f.is_favorite)} aria-pressed={f.is_favorite}
         className={`btn w-full ${f.is_favorite ? "btn-primary" : "btn-ghost"}`}>
@@ -449,29 +435,74 @@ export function DocumentForm({
 
 /* ───────────────────────── Bits ───────────────────────── */
 
-function SectionTitle({ title, note }: { title: string; note?: string }) {
-  return (
-    <div className="mb-3 flex items-baseline justify-between">
-      <h2 className="text-sm font-semibold uppercase tracking-wider text-mute">{title}</h2>
-      {note && <span className="text-sm text-mute">{note}</span>}
-    </div>
-  );
-}
-
-function Field({
-  label, htmlFor, hint, required, optional, children,
+/**
+ * Free-form "name: value" details. Suggested names for the chosen category are
+ * one tap away; any name can be typed.
+ */
+function DetailsEditor({
+  details, suggestions, onChange,
 }: {
-  label: string; htmlFor?: string; hint?: string; required?: boolean; optional?: boolean; children: React.ReactNode;
+  details: Detail[];
+  suggestions: string[];
+  onChange: (d: Detail[]) => void;
 }) {
+  const used = new Set(details.map((d) => d.label.trim().toLowerCase()));
+  const unused = suggestions.filter((s) => !used.has(s.toLowerCase()));
+  const update = (key: string, patch: Partial<Detail>) => onChange(details.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const add = (label = "") => {
+    const key = uid();
+    onChange([...details, { key, label, value: "" }]);
+    // Focus the new row's value when the name is known, else its name.
+    setTimeout(() => document.getElementById(label ? `detail-${key}` : `detail-label-${key}`)?.focus(), 0);
+  };
+
   return (
-    <div>
-      <label htmlFor={htmlFor} className="field-label">
-        {label}
-        {required && <span className="text-sun-deep"> *</span>}
-        {optional && <span className="font-normal text-mute"> (optional)</span>}
-      </label>
-      {children}
-      {hint && <p className="field-hint">{hint}</p>}
+    <div className="space-y-3">
+      {details.map((d, i) => (
+        <div key={d.key} className="card space-y-2 p-3">
+          <div className="flex items-center gap-2">
+            <input
+              id={`detail-label-${d.key}`}
+              aria-label={`Name of detail ${i + 1}`}
+              list="detail-names"
+              value={d.label}
+              onChange={(e) => update(d.key, { label: e.target.value })}
+              placeholder="Name, e.g. Registration number"
+              maxLength={60}
+              className="min-w-0 flex-1 bg-transparent px-1 text-sm font-semibold text-mute outline-none placeholder:font-normal focus:text-ink"
+              autoComplete="off"
+            />
+            <button type="button" onClick={() => onChange(details.filter((x) => x.key !== d.key))}
+              aria-label={`Remove ${d.label || `detail ${i + 1}`}`}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-mute hover:bg-soft">
+              <XIcon size={16} />
+            </button>
+          </div>
+          <input
+            id={`detail-${d.key}`}
+            aria-label={d.label || `Value of detail ${i + 1}`}
+            value={d.value}
+            onChange={(e) => update(d.key, { value: e.target.value })}
+            className="input"
+            maxLength={500}
+            autoComplete="off"
+          />
+        </div>
+      ))}
+      <datalist id="detail-names">
+        {suggestions.map((s) => <option key={s} value={s} />)}
+      </datalist>
+
+      {unused.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {unused.map((s) => (
+            <button key={s} type="button" onClick={() => add(s)} className="chip">+ {s}</button>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={() => add()} className="btn btn-outline w-full">
+        + Add {details.length ? "another" : "a"} detail
+      </button>
     </div>
   );
 }

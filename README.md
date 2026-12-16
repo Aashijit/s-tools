@@ -4,7 +4,13 @@ A mobile-first collection of everyday tools. Black & white, with a touch of sunf
 
 **Tools**
 - **Documents**: photograph or upload papers (multi-page photos or PDFs), add tags, dates, expiry
-  and validity, then find them again by name, tag, number or upload date.
+  and validity, then find them again by name, tag, detail or upload date. Professional categories
+  for doctors (registration, degrees, CME, indemnity…) plus your own; documents belong to you or a
+  family member; "More details" are free name/value pairs with suggested names per category.
+  Dates are shown and typed as dd/mm/yyyy.
+- **Earnings** (for doctors): add engagements (chambers paid per patient minus commission,
+  hourly duties, monthly salary, OT by the hour or a fixed fee), plan them weekly or on specific
+  dates, see clashes, log patients/hours on the calendar, and track earned vs. planned per month.
 - *More coming soon.*
 
 **Stack:** Next.js 16 (App Router, Cache Components) · PostgreSQL with raw SQL (`pg`) ·
@@ -47,6 +53,8 @@ src/lib/
   db.ts               pg Pool + sql() / sqlOne() / transaction() helpers
   auth.ts             Password hashing (bcrypt), DB-backed sessions, requireUser()
   documents.ts        All document SQL: search, CRUD, tags, files
+  earnings-core.ts    Earnings maths shared by server & client: calendar expansion, pay, overlaps
+  earnings.ts         All earnings SQL: engagements, weekly slots, sessions, conflict check
   storage.ts          S3 put/get/delete
   image.ts            In-browser photo resize (≤2400px JPEG + 480px thumbnail)
 src/app/
