@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { CATEGORIES } from "@/lib/constants";
-import { formatBytes } from "@/lib/format";
-import { prepareImage } from "@/lib/image";
-import {
-  CameraIcon, ChevronLeft, ChevronRight, ImageIcon, PdfIcon, StarIcon, XIcon,
-} from "@/components/icons";
+import { useEffect, useState } from "react";
+import { fieldSuggestions, type CategoryOption, type Member } from "@/lib/constants";
+import { StarIcon, XIcon } from "@/components/icons";
+import { PhotoPagesEditor, usePhotoPages, usePickers } from "@/components/PhotoPages";
+import { Field, SectionTitle } from "@/components/FormBits";
+import { DateInput } from "@/components/DateInput";
+import { CategoryPicker, MemberPicker } from "./Pickers";
 
 /* ───────────────────────── Types ───────────────────────── */
 
@@ -16,35 +16,19 @@ export type FormInitial = {
   id: string;
   title: string;
   category: string;
-  holder: string | null;
-  issuer: string | null;
-  doc_number: string | null;
+  holder_id: string | null;
   issue_date: string | null;
   valid_from: string | null;
   expiry_date: string | null;
   remind_days: number;
-  amount: number | null;
-  currency: string | null;
-  location: string | null;
   notes: string | null;
   is_favorite: boolean;
   tags: string[];
+  fields: { label: string; value: string }[];
   files: { id: string; mime_type: string; original_name: string | null; size_bytes: number; has_thumb: boolean }[];
 };
 
-type Page = {
-  key: string;
-  serverId?: string;
-  mime: string;
-  name: string;
-  size: number;
-  preview: string | null;
-  blob?: Blob;
-  thumb?: Blob;
-  width?: number;
-  height?: number;
-  processing?: boolean;
-};
+type Detail = { key: string; label: string; value: string };
 
 const REMIND_OPTIONS = [7, 14, 30, 60, 90];
 const uid = () => Math.random().toString(36).slice(2);
@@ -54,11 +38,13 @@ const uid = () => Math.random().toString(36).slice(2);
 export function DocumentForm({
   initial,
   tagSuggestions,
-  holderSuggestions,
+  categories,
+  members,
 }: {
   initial?: FormInitial;
   tagSuggestions: string[];
-  holderSuggestions: string[];
+  categories: CategoryOption[];
+  members: Member[];
 }) {
   const router = useRouter();
   const editing = !!initial;
@@ -66,45 +52,24 @@ export function DocumentForm({
   const [f, setF] = useState({
     title: initial?.title ?? "",
     category: initial?.category ?? "other",
-    holder: initial?.holder ?? "",
-    issuer: initial?.issuer ?? "",
-    doc_number: initial?.doc_number ?? "",
+    holder_id: initial?.holder_id ?? "",
     issue_date: initial?.issue_date ?? "",
     valid_from: initial?.valid_from ?? "",
     expiry_date: initial?.expiry_date ?? "",
     remind_days: initial?.remind_days ?? 30,
-    amount: initial?.amount?.toString() ?? "",
-    currency: initial?.currency ?? "",
-    location: initial?.location ?? "",
     notes: initial?.notes ?? "",
     is_favorite: initial?.is_favorite ?? false,
   });
   const [tags, setTags] = useState<string[]>(initial?.tags ?? []);
-  const [pages, setPages] = useState<Page[]>(
-    () =>
-      initial?.files.map((file) => ({
-        key: file.id,
-        serverId: file.id,
-        mime: file.mime_type,
-        name: file.original_name ?? "",
-        size: file.size_bytes,
-        preview: file.mime_type.startsWith("image/")
-          ? `/api/files/${file.id}${file.has_thumb ? "?thumb=1" : ""}`
-          : null,
-      })) ?? [],
+  const [details, setDetails] = useState<Detail[]>(() =>
+    (initial?.fields ?? []).map((d) => ({ key: uid(), label: d.label, value: d.value })),
   );
-  const [removed, setRemoved] = useState<string[]>([]);
   const [docId, setDocId] = useState<string | null>(initial?.id ?? null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-
-  const cameraRef = useRef<HTMLInputElement>(null);
-  const galleryRef = useRef<HTMLInputElement>(null);
-  const pdfRef = useRef<HTMLInputElement>(null);
-  const objectUrls = useRef<string[]>([]);
-
-  useEffect(() => () => objectUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  const pageState = usePhotoPages(initial?.files, "/api/files", () => setDirty(true));
+  const pickers = usePickers(pageState.add);
 
   useEffect(() => {
     if (!dirty) return;
@@ -117,64 +82,6 @@ export function DocumentForm({
     setF((prev) => ({ ...prev, [k]: v }));
     setDirty(true);
   };
-
-  /* ── Pages ── */
-
-  async function addFiles(list: FileList | null) {
-    if (!list?.length) return;
-    setError(null);
-    setDirty(true);
-    const files = Array.from(list);
-
-    for (const file of files) {
-      const key = uid();
-      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-
-      if (isPdf) {
-        setPages((p) => [...p, { key, mime: "application/pdf", name: file.name, size: file.size, preview: null, blob: file }]);
-        continue;
-      }
-      if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) {
-        setError(`“${file.name}” isn’t a photo or PDF.`);
-        continue;
-      }
-
-      setPages((p) => [...p, { key, mime: "image/jpeg", name: file.name, size: file.size, preview: null, processing: true }]);
-      try {
-        const img = await prepareImage(file);
-        const preview = URL.createObjectURL(img.thumb);
-        objectUrls.current.push(preview);
-        setPages((p) =>
-          p.map((pg) =>
-            pg.key === key
-              ? { ...pg, processing: false, preview, blob: img.file, thumb: img.thumb, width: img.width, height: img.height, size: img.file.size }
-              : pg,
-          ),
-        );
-      } catch {
-        setPages((p) => p.filter((pg) => pg.key !== key));
-        setError(`Couldn’t read “${file.name}”. Try a JPEG or PNG photo.`);
-      }
-    }
-  }
-
-  function removePage(key: string) {
-    const page = pages.find((p) => p.key === key);
-    if (page?.serverId) setRemoved((r) => [...r, page.serverId!]);
-    setPages((p) => p.filter((pg) => pg.key !== key));
-    setDirty(true);
-  }
-
-  function movePage(index: number, dir: -1 | 1) {
-    setPages((p) => {
-      const next = [...p];
-      const j = index + dir;
-      if (j < 0 || j >= next.length) return p;
-      [next[index], next[j]] = [next[j], next[index]];
-      return next;
-    });
-    setDirty(true);
-  }
 
   /* ── Save ── */
 
@@ -190,9 +97,21 @@ export function DocumentForm({
       setError("“Valid from” must be before the expiry date.");
       return;
     }
-    if (pages.some((p) => p.processing)) return;
+    const blank = details.find((d) => d.label.trim() && !d.value.trim());
+    if (blank) {
+      setError(`Please fill in “${blank.label.trim()}” or remove it.`);
+      document.getElementById(`detail-${blank.key}`)?.focus();
+      return;
+    }
+    if (pageState.processing) return;
 
-    const payload = { ...f, tags, removeFileIds: removed };
+    const payload = {
+      ...f,
+      holder_id: f.holder_id || null,
+      tags,
+      fields: details.map(({ label, value }) => ({ label, value })),
+      removeFileIds: pageState.removed,
+    };
 
     try {
       // 1. Save details
@@ -208,39 +127,10 @@ export function DocumentForm({
       if (!res.ok) throw new Error(data.error || "Could not save. Please try again.");
       id = data.id as string;
       setDocId(id);
-      setRemoved([]);
+      pageState.clearRemoved();
 
-      // 2. Upload new pages (one by one, so a bad connection only retries what failed)
-      const pending = pages.filter((p) => !p.serverId);
-      const uploaded = new Map<string, string>();
-      for (let i = 0; i < pending.length; i++) {
-        const page = pending[i];
-        setBusy(`Uploading page ${i + 1} of ${pending.length}…`);
-        const body = new FormData();
-        const ext = page.mime === "application/pdf" ? "pdf" : "jpg";
-        const name = page.name.replace(/\.[^.]+$/, "") || `page-${i + 1}`;
-        body.append("file", page.blob!, `${name}.${ext}`);
-        if (page.thumb) body.append("thumb", page.thumb, "thumb.jpg");
-        if (page.width) body.append("width", String(page.width));
-        if (page.height) body.append("height", String(page.height));
-
-        const up = await fetch(`/api/documents/${id}/files`, { method: "POST", body });
-        const upData = await up.json().catch(() => ({}));
-        if (!up.ok) throw new Error(upData.error || `Page ${i + 1} failed to upload. Tap Save to retry.`);
-        uploaded.set(page.key, upData.id);
-        setPages((p) => p.map((pg) => (pg.key === page.key ? { ...pg, serverId: upData.id } : pg)));
-      }
-
-      // 3. Save page order
-      const order = pages.map((p) => p.serverId ?? uploaded.get(p.key)).filter(Boolean);
-      if (order.length > 1) {
-        setBusy("Finishing…");
-        await fetch(`/api/documents/${id}/files`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order }),
-        });
-      }
+      // 2. Upload new pages, then save their order
+      await pageState.upload(`/api/documents/${id}/files`, setBusy);
 
       setDirty(false);
       router.replace(`/documents/${id}`);
@@ -251,7 +141,7 @@ export function DocumentForm({
     }
   }
 
-  const processing = pages.some((p) => p.processing);
+  const { pages, processing } = pageState;
 
   return (
     <form onSubmit={save} className="space-y-8 pb-28" noValidate>
@@ -259,75 +149,11 @@ export function DocumentForm({
       <section>
         <SectionTitle title="Pages" note={pages.length ? `${pages.length} ${pages.length === 1 ? "page" : "pages"}` : undefined} />
 
-        {pages.length > 0 && (
-          <ol className="mb-4 grid grid-cols-3 gap-3">
-            {pages.map((page, i) => (
-              <li key={page.key} className="relative">
-                <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border-2 border-line bg-soft">
-                  {page.processing ? (
-                    <div className="flex h-full items-center justify-center text-xs text-mute">Preparing…</div>
-                  ) : page.preview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={page.preview} alt={`Page ${i + 1}`} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full flex-col items-center justify-center gap-1 p-2 text-center">
-                      <PdfIcon size={34} />
-                      <span className="line-clamp-2 break-all text-[10px] text-mute">{page.name}</span>
-                      <span className="text-[10px] text-mute">{formatBytes(page.size)}</span>
-                    </div>
-                  )}
-                  <span className="absolute left-1.5 top-1.5 rounded-full bg-ink px-2 py-0.5 text-[11px] font-bold text-paper">
-                    {i + 1}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => removePage(page.key)}
-                    aria-label={`Remove page ${i + 1}`}
-                    className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-paper text-ink shadow"
-                  >
-                    <XIcon size={16} strokeWidth={2.5} />
-                  </button>
-                </div>
-                {pages.length > 1 && (
-                  <div className="mt-1.5 flex justify-between">
-                    <button type="button" disabled={i === 0} onClick={() => movePage(i, -1)} aria-label={`Move page ${i + 1} earlier`}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-soft disabled:opacity-25">
-                      <ChevronLeft size={18} />
-                    </button>
-                    <button type="button" disabled={i === pages.length - 1} onClick={() => movePage(i, 1)} aria-label={`Move page ${i + 1} later`}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-soft disabled:opacity-25">
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-
-        <div className="grid gap-3">
-          <button type="button" onClick={() => cameraRef.current?.click()} className="btn btn-sun w-full text-lg">
-            <CameraIcon /> {pages.length ? "Take another page" : "Take a photo"}
-          </button>
-          <div className="grid grid-cols-2 gap-3">
-            <button type="button" onClick={() => galleryRef.current?.click()} className="btn btn-outline">
-              <ImageIcon size={20} /> Photos
-            </button>
-            <button type="button" onClick={() => pdfRef.current?.click()} className="btn btn-outline">
-              <PdfIcon size={20} /> PDF
-            </button>
-          </div>
-          <p className="field-hint text-center">
-            Multi-page document? Take one photo per page. You can reorder them afterwards.
-          </p>
-        </div>
-
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <input ref={galleryRef} type="file" accept="image/*" multiple hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-        <input ref={pdfRef} type="file" accept="application/pdf,.pdf" multiple hidden
-          onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+        <PhotoPagesEditor
+          state={pageState}
+          pickers={pickers}
+          hint="Multi-page document? Take one photo per page. You can reorder them afterwards."
+        />
       </section>
 
       {/* ───── Basics ───── */}
@@ -335,25 +161,19 @@ export function DocumentForm({
         <SectionTitle title="Details" />
         <Field label="Name" htmlFor="title" required>
           <input id="title" value={f.title} onChange={(e) => set("title", e.target.value)}
-            placeholder="e.g. Passport, Car insurance 2026" className="input" autoComplete="off" maxLength={200} />
+            placeholder="e.g. Medical council registration, Passport" className="input" autoComplete="off" maxLength={200} />
         </Field>
 
         <Field label="Category" htmlFor="category">
-          <select id="category" value={f.category} onChange={(e) => set("category", e.target.value)} className="input">
-            {CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>{c.label} · {c.hint}</option>
-            ))}
-          </select>
+          <CategoryPicker id="category" value={f.category} onChange={(v) => set("category", v)} options={categories} />
         </Field>
 
         <Field label="Tags" hint="Type and press Enter. Tags make searching fast.">
           <TagInput value={tags} onChange={(t) => { setTags(t); setDirty(true); }} suggestions={tagSuggestions} />
         </Field>
 
-        <Field label="Belongs to" htmlFor="holder" hint="Who is this document for? Handy for family papers.">
-          <input id="holder" list="holders" value={f.holder} onChange={(e) => set("holder", e.target.value)}
-            placeholder="e.g. Me, Anna, Dad" className="input" autoComplete="off" maxLength={80} />
-          <datalist id="holders">{holderSuggestions.map((h) => <option key={h} value={h} />)}</datalist>
+        <Field label="Belongs to" htmlFor="holder" hint="Whose document is this? Add family members once, then pick them.">
+          <MemberPicker id="holder" value={f.holder_id} onChange={(v) => set("holder_id", v)} members={members} />
         </Field>
       </section>
 
@@ -361,16 +181,16 @@ export function DocumentForm({
       <section className="space-y-4">
         <SectionTitle title="Dates & validity" />
         <Field label="Issue date" htmlFor="issue_date" hint="When the document was issued or signed.">
-          <input id="issue_date" type="date" value={f.issue_date} onChange={(e) => set("issue_date", e.target.value)} className="input" />
+          <DateInput id="issue_date" value={f.issue_date} onChange={(v) => set("issue_date", v)} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Valid from" htmlFor="valid_from">
-            <input id="valid_from" type="date" value={f.valid_from} max={f.expiry_date || undefined}
-              onChange={(e) => set("valid_from", e.target.value)} className="input" />
+            <DateInput id="valid_from" value={f.valid_from} max={f.expiry_date || undefined}
+              onChange={(v) => set("valid_from", v)} />
           </Field>
           <Field label="Expires on" htmlFor="expiry_date" optional>
-            <input id="expiry_date" type="date" value={f.expiry_date} min={f.valid_from || undefined}
-              onChange={(e) => set("expiry_date", e.target.value)} className="input" />
+            <DateInput id="expiry_date" value={f.expiry_date} min={f.valid_from || undefined}
+              onChange={(v) => set("expiry_date", v)} />
           </Field>
         </div>
         {f.expiry_date ? (
@@ -389,39 +209,18 @@ export function DocumentForm({
         )}
       </section>
 
-      {/* ───── More ───── */}
-      <details className="group card p-5" open={!!(f.doc_number || f.issuer || f.amount || f.location || f.notes)}>
-        <summary className="flex cursor-pointer list-none items-center justify-between text-base font-semibold">
-          More details
-          <ChevronRight className="transition group-open:rotate-90" />
-        </summary>
-        <div className="mt-5 space-y-4">
-          <Field label="Document number" htmlFor="doc_number" hint="Passport no., policy no., invoice no.…">
-            <input id="doc_number" value={f.doc_number} onChange={(e) => set("doc_number", e.target.value)}
-              className="input" autoComplete="off" autoCapitalize="characters" maxLength={80} />
-          </Field>
-          <Field label="Issued by" htmlFor="issuer">
-            <input id="issuer" value={f.issuer} onChange={(e) => set("issuer", e.target.value)}
-              placeholder="e.g. Tax agency, IKEA, Volvo" className="input" maxLength={120} />
-          </Field>
-          <div className="grid grid-cols-[2fr_1fr] gap-3">
-            <Field label="Amount" htmlFor="amount">
-              <input id="amount" type="number" inputMode="decimal" step="0.01" value={f.amount}
-                onChange={(e) => set("amount", e.target.value)} className="input" />
-            </Field>
-            <Field label="Currency" htmlFor="currency">
-              <input id="currency" value={f.currency} onChange={(e) => set("currency", e.target.value.toUpperCase())}
-                placeholder="SEK" maxLength={3} className="input uppercase" autoCapitalize="characters" />
-            </Field>
-          </div>
-          <Field label="Where is the original?" htmlFor="location" hint="e.g. Blue folder, top drawer">
-            <input id="location" value={f.location} onChange={(e) => set("location", e.target.value)} className="input" maxLength={120} />
-          </Field>
-          <Field label="Notes" htmlFor="notes">
-            <textarea id="notes" rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} className="input" maxLength={5000} />
-          </Field>
-        </div>
-      </details>
+      {/* ───── More details: name + value pairs ───── */}
+      <section className="space-y-4">
+        <SectionTitle title="More details" note="optional" />
+        <DetailsEditor
+          details={details}
+          suggestions={fieldSuggestions(f.category)}
+          onChange={(d) => { setDetails(d); setDirty(true); }}
+        />
+        <Field label="Notes" htmlFor="notes" optional>
+          <textarea id="notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} className="input" maxLength={5000} />
+        </Field>
+      </section>
 
       <button type="button" onClick={() => set("is_favorite", !f.is_favorite)} aria-pressed={f.is_favorite}
         className={`btn w-full ${f.is_favorite ? "btn-primary" : "btn-ghost"}`}>
@@ -432,8 +231,8 @@ export function DocumentForm({
       {/* ───── Sticky save bar ───── */}
       <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-line bg-paper">
         <div className="mx-auto max-w-xl px-5 py-3">
-          {error && (
-            <p role="alert" className="mb-3 rounded-2xl bg-sun-soft px-4 py-3 text-sm font-medium">{error}</p>
+          {(error ?? pageState.error) && (
+            <p role="alert" className="mb-3 rounded-2xl bg-sun-soft px-4 py-3 text-sm font-medium">{error ?? pageState.error}</p>
           )}
           <div className="grid grid-cols-[1fr_2fr] gap-3">
             <Link href={editing ? `/documents/${initial!.id}` : "/documents"} className="btn btn-outline">Cancel</Link>
@@ -449,29 +248,74 @@ export function DocumentForm({
 
 /* ───────────────────────── Bits ───────────────────────── */
 
-function SectionTitle({ title, note }: { title: string; note?: string }) {
-  return (
-    <div className="mb-3 flex items-baseline justify-between">
-      <h2 className="text-sm font-semibold uppercase tracking-wider text-mute">{title}</h2>
-      {note && <span className="text-sm text-mute">{note}</span>}
-    </div>
-  );
-}
-
-function Field({
-  label, htmlFor, hint, required, optional, children,
+/**
+ * Free-form "name: value" details. Suggested names for the chosen category are
+ * one tap away; any name can be typed.
+ */
+function DetailsEditor({
+  details, suggestions, onChange,
 }: {
-  label: string; htmlFor?: string; hint?: string; required?: boolean; optional?: boolean; children: React.ReactNode;
+  details: Detail[];
+  suggestions: string[];
+  onChange: (d: Detail[]) => void;
 }) {
+  const used = new Set(details.map((d) => d.label.trim().toLowerCase()));
+  const unused = suggestions.filter((s) => !used.has(s.toLowerCase()));
+  const update = (key: string, patch: Partial<Detail>) => onChange(details.map((d) => (d.key === key ? { ...d, ...patch } : d)));
+  const add = (label = "") => {
+    const key = uid();
+    onChange([...details, { key, label, value: "" }]);
+    // Focus the new row's value when the name is known, else its name.
+    setTimeout(() => document.getElementById(label ? `detail-${key}` : `detail-label-${key}`)?.focus(), 0);
+  };
+
   return (
-    <div>
-      <label htmlFor={htmlFor} className="field-label">
-        {label}
-        {required && <span className="text-sun-deep"> *</span>}
-        {optional && <span className="font-normal text-mute"> (optional)</span>}
-      </label>
-      {children}
-      {hint && <p className="field-hint">{hint}</p>}
+    <div className="space-y-3">
+      {details.map((d, i) => (
+        <div key={d.key} className="card space-y-2 p-3">
+          <div className="flex items-center gap-2">
+            <input
+              id={`detail-label-${d.key}`}
+              aria-label={`Name of detail ${i + 1}`}
+              list="detail-names"
+              value={d.label}
+              onChange={(e) => update(d.key, { label: e.target.value })}
+              placeholder="Name, e.g. Registration number"
+              maxLength={60}
+              className="min-w-0 flex-1 bg-transparent px-1 text-sm font-semibold text-mute outline-none placeholder:font-normal focus:text-ink"
+              autoComplete="off"
+            />
+            <button type="button" onClick={() => onChange(details.filter((x) => x.key !== d.key))}
+              aria-label={`Remove ${d.label || `detail ${i + 1}`}`}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-mute hover:bg-soft">
+              <XIcon size={16} />
+            </button>
+          </div>
+          <input
+            id={`detail-${d.key}`}
+            aria-label={d.label || `Value of detail ${i + 1}`}
+            value={d.value}
+            onChange={(e) => update(d.key, { value: e.target.value })}
+            className="input"
+            maxLength={500}
+            autoComplete="off"
+          />
+        </div>
+      ))}
+      <datalist id="detail-names">
+        {suggestions.map((s) => <option key={s} value={s} />)}
+      </datalist>
+
+      {unused.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {unused.map((s) => (
+            <button key={s} type="button" onClick={() => add(s)} className="chip">+ {s}</button>
+          ))}
+        </div>
+      )}
+      <button type="button" onClick={() => add()} className="btn btn-outline w-full">
+        + Add {details.length ? "another" : "a"} detail
+      </button>
     </div>
   );
 }

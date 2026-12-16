@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { requireUser } from "@/lib/auth";
-import { listHolders, listTags } from "@/lib/documents";
+import { categoryOptions } from "@/lib/constants";
+import { listCategories, listMembers, listTags } from "@/lib/documents";
 import { DocumentForm } from "@/components/documents/DocumentForm";
 import { FormSkeleton } from "@/components/documents/FormSkeleton";
 
@@ -21,6 +22,8 @@ export default function NewDocumentPage() {
 
 async function NewForm() {
   const user = await requireUser();
-  const [tags, holders] = await Promise.all([listTags(user.id), listHolders(user.id)]);
-  return <DocumentForm tagSuggestions={tags.map((t) => t.name)} holderSuggestions={holders} />;
+  const [tags, categories, members] = await Promise.all([listTags(user.id), listCategories(user.id), listMembers(user.id)]);
+  return (
+    <DocumentForm tagSuggestions={tags.map((t) => t.name)} categories={categoryOptions(categories)} members={members} />
+  );
 }

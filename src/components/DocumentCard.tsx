@@ -5,12 +5,14 @@ import { formatDate } from "@/lib/format";
 import { StatusBadge } from "./StatusBadge";
 import { FileIcon, PdfIcon, StarIcon } from "./icons";
 
-export function Cover({ fileId, mime, className = "" }: { fileId: string | null; mime: string | null; className?: string }) {
+export function Cover({
+  fileId, mime, className = "", fileBase = "/api/files",
+}: { fileId: string | null; mime: string | null; className?: string; fileBase?: string }) {
   return (
     <div className={`flex items-center justify-center overflow-hidden rounded-2xl bg-soft ${className}`}>
       {fileId && mime?.startsWith("image/") ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/api/files/${fileId}?thumb=1`} alt="" loading="lazy" className="h-full w-full object-cover" />
+        <img src={`${fileBase}/${fileId}?thumb=1`} alt="" loading="lazy" className="h-full w-full object-cover" />
       ) : fileId && mime === "application/pdf" ? (
         <PdfIcon size={30} className="text-ink" />
       ) : (
@@ -20,7 +22,7 @@ export function Cover({ fileId, mime, className = "" }: { fileId: string | null;
   );
 }
 
-export function DocumentCard({ doc }: { doc: DocumentListItem }) {
+export function DocumentCard({ doc, categories = [] }: { doc: DocumentListItem; categories?: { id: string; name: string }[] }) {
   return (
     <Link
       href={`/documents/${doc.id}`}
@@ -33,8 +35,8 @@ export function DocumentCard({ doc }: { doc: DocumentListItem }) {
           {doc.is_favorite && <StarIcon filled size={18} className="mt-0.5 shrink-0 text-sun-deep" />}
         </div>
         <p className="truncate text-sm text-mute">
-          {categoryLabel(doc.category)}
-          {doc.holder && ` · ${doc.holder}`}
+          {categoryLabel(doc.category, categories)}
+          {doc.holder_name && ` · ${doc.holder_name}`}
           {doc.page_count === 0 ? " · No pages" : ` · ${doc.page_count} ${doc.page_count === 1 ? "page" : "pages"}`}
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

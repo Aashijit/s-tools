@@ -4,7 +4,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { SearchIcon, XIcon } from "@/components/icons";
 
-export function SearchBar() {
+const DEFAULT_PLACEHOLDER = "Search name, tag, number…";
+
+export function SearchBar({ placeholder = DEFAULT_PLACEHOLDER, label = "Search documents" }: { placeholder?: string; label?: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -51,8 +53,8 @@ export function SearchBar() {
         enterKeyHint="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Search name, tag, number…"
-        aria-label="Search documents"
+        placeholder={placeholder}
+        aria-label={label}
         className="input pl-12 pr-12 [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
@@ -69,11 +71,11 @@ export function SearchBar() {
   );
 }
 
-export function SearchBarFallback() {
+export function SearchBarFallback({ placeholder = DEFAULT_PLACEHOLDER }: { placeholder?: string }) {
   return (
     <div className="relative">
       <SearchIcon className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-mute" />
-      <input disabled placeholder="Search name, tag, number…" className="input pl-12" />
+      <input disabled placeholder={placeholder} className="input pl-12" />
     </div>
   );
 }

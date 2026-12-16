@@ -1,7 +1,7 @@
 import "server-only";
 import type { PoolClient } from "pg";
 import { sql, sqlOne, transaction } from "./db";
-import { CATEGORIES } from "./constants";
+import { isBuiltinCategory, RELATIONS, type Member } from "./constants";
 
 /* ───────────────────────── Types ───────────────────────── */
 
@@ -9,16 +9,14 @@ export type DocumentRow = {
   id: string;
   title: string;
   category: string;
-  holder: string | null;
-  issuer: string | null;
-  doc_number: string | null;
+  holder_id: string | null;
+  /** Family member's name; null means the user themselves. */
+  holder_name: string | null;
+  holder_relation: string | null;
   issue_date: string | null;
   valid_from: string | null;
   expiry_date: string | null;
   remind_days: number;
-  amount: number | null;
-  currency: string | null;
-  location: string | null;
   notes: string | null;
   is_favorite: boolean;
   created_at: Date;
@@ -43,13 +41,16 @@ export type DocumentFile = {
   has_thumb: boolean;
 };
 
-export type DocumentDetail = DocumentRow & { tags: string[]; files: DocumentFile[] };
+export type DocumentField = { label: string; value: string };
+
+export type DocumentDetail = DocumentRow & { tags: string[]; files: DocumentFile[]; fields: DocumentField[] };
 
 export type SearchFilters = {
   q?: string;
   tags?: string[];
   category?: string;
   status?: string;
+  /** A family member's id, or "me". */
   holder?: string;
   favorite?: boolean;
   uploadedFrom?: string; // YYYY-MM-DD
@@ -62,7 +63,7 @@ export type SearchFilters = {
 /* ───────────────────────── Reads ───────────────────────── */
 
 const LIST_COLUMNS = `
-  d.*,
+  d.*, hm.name AS holder_name, hm.relation AS holder_relation,
   COALESCE((SELECT array_agg(t.name ORDER BY lower(t.name))
               FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
              WHERE dt.document_id = d.id), '{}') AS tags,
@@ -71,6 +72,7 @@ const LIST_COLUMNS = `
   cover.mime_type AS cover_mime`;
 
 const COVER_JOIN = `
+  LEFT JOIN family_members hm ON hm.id = d.holder_id
   LEFT JOIN LATERAL (
     SELECT f.id, f.mime_type FROM document_files f
      WHERE f.document_id = d.id
@@ -90,12 +92,13 @@ export async function searchDocuments(userId: string, f: SearchFilters) {
 
   const q = f.q?.trim();
   if (q) {
-    // Every word must match somewhere: title, number, issuer, holder, notes or a tag.
+    // Every word must match somewhere: title, notes, a detail field, the family member or a tag.
     for (const word of q.split(/\s+/).slice(0, 8)) {
       const like = p(`%${escapeLike(word)}%`);
       where.push(`(
-        d.title ILIKE ${like} OR d.doc_number ILIKE ${like} OR d.issuer ILIKE ${like}
-        OR d.holder ILIKE ${like} OR d.notes ILIKE ${like} OR d.location ILIKE ${like}
+        d.title ILIKE ${like} OR d.notes ILIKE ${like} OR hm.name ILIKE ${like}
+        OR EXISTS (SELECT 1 FROM document_fields df
+                    WHERE df.document_id = d.id AND (df.value ILIKE ${like} OR df.label ILIKE ${like}))
         OR EXISTS (SELECT 1 FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
                     WHERE dt.document_id = d.id AND t.name ILIKE ${like})
       )`);
@@ -113,10 +116,11 @@ export async function searchDocuments(userId: string, f: SearchFilters) {
     )`);
   }
 
-  if (f.category && CATEGORIES.some((c) => c.value === f.category)) {
+  if (f.category && (isBuiltinCategory(f.category) || isUuid(f.category))) {
     where.push(`d.category = ${p(f.category)}`);
   }
-  if (f.holder) where.push(`lower(d.holder) = lower(${p(f.holder)})`);
+  if (f.holder === "me") where.push("d.holder_id IS NULL");
+  else if (isUuid(f.holder)) where.push(`d.holder_id = ${p(f.holder)}`);
   if (f.favorite) where.push("d.is_favorite");
 
   switch (f.status) {
@@ -162,15 +166,19 @@ export async function searchDocuments(userId: string, f: SearchFilters) {
 export async function getDocument(userId: string, id: string): Promise<DocumentDetail | null> {
   if (!isUuid(id)) return null;
   const doc = await sqlOne<DocumentRow & { tags: string[] }>(
-    `SELECT d.*,
+    `SELECT d.*, hm.name AS holder_name, hm.relation AS holder_relation,
             COALESCE((SELECT array_agg(t.name ORDER BY lower(t.name))
                         FROM document_tags dt JOIN tags t ON t.id = dt.tag_id
                        WHERE dt.document_id = d.id), '{}') AS tags
-       FROM documents d
+       FROM documents d LEFT JOIN family_members hm ON hm.id = d.holder_id
       WHERE d.id = $1 AND d.user_id = $2`,
     [id, userId],
   );
   if (!doc) return null;
+  const fields = await sql<DocumentField>(
+    "SELECT label, value FROM document_fields WHERE document_id = $1 ORDER BY position, id",
+    [id],
+  );
   const files = await sql<DocumentFile>(
     `SELECT id, position, mime_type, original_name, size_bytes::int, width, height,
             (thumb_key IS NOT NULL) AS has_thumb
@@ -178,7 +186,7 @@ export async function getDocument(userId: string, id: string): Promise<DocumentD
       ORDER BY position, created_at`,
     [id],
   );
-  return { ...doc, files };
+  return { ...doc, files, fields };
 }
 
 export async function listTags(userId: string) {
@@ -192,14 +200,72 @@ export async function listTags(userId: string) {
   );
 }
 
-export async function listHolders(userId: string) {
-  const rows = await sql<{ holder: string }>(
-    `SELECT DISTINCT ON (lower(holder)) holder FROM documents
-      WHERE user_id = $1 AND holder IS NOT NULL AND holder <> ''
-      ORDER BY lower(holder)`,
+/* ───────────── Family members ───────────── */
+
+export async function listMembers(userId: string) {
+  return sql<Member & { documents: number }>(
+    `SELECT m.id, m.name, m.relation,
+            (SELECT count(*)::int FROM documents d WHERE d.holder_id = m.id) AS documents
+       FROM family_members m WHERE m.user_id = $1
+      ORDER BY m.created_at, lower(m.name)`,
     [userId],
   );
-  return rows.map((r) => r.holder);
+}
+
+export function parseMemberInput(body: unknown): { ok: true; name: string; relation: string } | { ok: false; error: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const name = typeof b.name === "string" ? b.name.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+  if (!name) return { ok: false, error: "Please enter a name" };
+  if (/^(me|myself|self)$/i.test(name)) return { ok: false, error: "“Me” is already there. Add other family members here." };
+  const relation = RELATIONS.some((r) => r.value === b.relation) ? (b.relation as string) : "other";
+  return { ok: true, name, relation };
+}
+
+/** Adds a member, or returns the existing one with the same name. */
+export async function createMember(userId: string, name: string, relation: string) {
+  return (await sqlOne<Member>(
+    `INSERT INTO family_members (user_id, name, relation) VALUES ($1, $2, $3)
+     ON CONFLICT (user_id, lower(name)) DO UPDATE SET relation = EXCLUDED.relation
+     RETURNING id, name, relation`,
+    [userId, name, relation],
+  ))!;
+}
+
+/** Their documents stay; they just no longer belong to anyone ("Me"). */
+export async function deleteMember(userId: string, id: string) {
+  if (!isUuid(id)) return false;
+  const rows = await sql("DELETE FROM family_members WHERE id = $1 AND user_id = $2 RETURNING id", [id, userId]);
+  return rows.length > 0;
+}
+
+/* ───────────── Custom categories ───────────── */
+
+export async function listCategories(userId: string) {
+  return sql<{ id: string; name: string; documents: number }>(
+    `SELECT c.id, c.name, (SELECT count(*)::int FROM documents d WHERE d.category = c.id::text) AS documents
+       FROM document_categories c WHERE c.user_id = $1 ORDER BY lower(c.name)`,
+    [userId],
+  );
+}
+
+export async function createCategory(userId: string, name: string) {
+  return (await sqlOne<{ id: string; name: string }>(
+    `INSERT INTO document_categories (user_id, name) VALUES ($1, $2)
+     ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = document_categories.name
+     RETURNING id, name`,
+    [userId, name],
+  ))!;
+}
+
+/** Documents in it move to "Other". */
+export async function deleteCategory(userId: string, id: string) {
+  if (!isUuid(id)) return false;
+  return transaction(async (client) => {
+    const res = await client.query("DELETE FROM document_categories WHERE id = $1 AND user_id = $2", [id, userId]);
+    if (!res.rowCount) return false;
+    await client.query("UPDATE documents SET category = 'other' WHERE user_id = $1 AND category = $2", [userId, id]);
+    return true;
+  });
 }
 
 export async function documentStats(userId: string) {
@@ -235,19 +301,15 @@ export async function ownsDocument(userId: string, id: string) {
 export type DocumentInput = {
   title: string;
   category: string;
-  holder: string | null;
-  issuer: string | null;
-  doc_number: string | null;
+  holder_id: string | null;
   issue_date: string | null;
   valid_from: string | null;
   expiry_date: string | null;
   remind_days: number;
-  amount: number | null;
-  currency: string | null;
-  location: string | null;
   notes: string | null;
   is_favorite: boolean;
   tags: string[];
+  fields: DocumentField[];
 };
 
 /** Validates untrusted JSON. Returns the clean input or an error message. */
@@ -266,7 +328,8 @@ export function parseDocumentInput(body: unknown): { ok: true; data: DocumentInp
   const title = str("title");
   if (!title) return { ok: false, error: "Please give the document a name" };
 
-  const category = CATEGORIES.some((c) => c.value === b.category) ? (b.category as string) : "other";
+  // Custom categories are checked against the user's own when saving.
+  const category = isBuiltinCategory(b.category) || isUuid(b.category) ? (b.category as string) : "other";
   const valid_from = date("valid_from");
   const expiry_date = date("expiry_date");
   if (valid_from && expiry_date && valid_from > expiry_date) {
@@ -274,8 +337,15 @@ export function parseDocumentInput(body: unknown): { ok: true; data: DocumentInp
   }
 
   const remind = Number(b.remind_days);
-  const amountRaw = b.amount === "" || b.amount == null ? null : Number(b.amount);
-  if (amountRaw !== null && !Number.isFinite(amountRaw)) return { ok: false, error: "Amount must be a number" };
+
+  const fields: DocumentField[] = [];
+  for (const f of Array.isArray(b.fields) ? b.fields.slice(0, 40) : []) {
+    const label = typeof f?.label === "string" ? f.label.trim().replace(/\s+/g, " ").slice(0, 60) : "";
+    const value = typeof f?.value === "string" ? f.value.trim().slice(0, 500) : "";
+    if (!label && !value) continue; // empty row
+    if (!value) return { ok: false, error: `Please fill in “${label}” or remove it` };
+    fields.push({ label: label || "Detail", value });
+  }
 
   const tags = Array.isArray(b.tags)
     ? [
@@ -294,19 +364,15 @@ export function parseDocumentInput(body: unknown): { ok: true; data: DocumentInp
     data: {
       title,
       category,
-      holder: str("holder", 80),
-      issuer: str("issuer", 120),
-      doc_number: str("doc_number", 80),
+      holder_id: isUuid(b.holder_id) ? b.holder_id : null,
       issue_date: date("issue_date"),
       valid_from,
       expiry_date,
       remind_days: Number.isInteger(remind) && remind >= 0 && remind <= 365 ? remind : 30,
-      amount: amountRaw,
-      currency: str("currency", 3)?.toUpperCase() ?? null,
-      location: str("location", 120),
       notes: str("notes", 5000),
       is_favorite: b.is_favorite === true,
       tags,
+      fields,
     },
   };
 }
@@ -333,13 +399,40 @@ async function setTags(client: PoolClient, userId: string, documentId: string, t
   );
 }
 
+async function setFields(client: PoolClient, documentId: string, fields: DocumentField[]) {
+  await client.query("DELETE FROM document_fields WHERE document_id = $1", [documentId]);
+  if (fields.length) {
+    await client.query(
+      `INSERT INTO document_fields (document_id, position, label, value)
+       SELECT $1, o.ord - 1, o.label, o.value
+         FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS o(label, value, ord)`,
+      [documentId, fields.map((f) => f.label), fields.map((f) => f.value)],
+    );
+  }
+}
+
+/** Falls back to "Other" / "Me" for a custom category or family member that isn't the user's. */
+async function ownedRefs(client: PoolClient, userId: string, input: DocumentInput) {
+  let { category, holder_id } = input;
+  if (!isBuiltinCategory(category)) {
+    const r = await client.query("SELECT 1 FROM document_categories WHERE id = $1 AND user_id = $2", [category, userId]);
+    if (!r.rowCount) category = "other";
+  }
+  if (holder_id) {
+    const r = await client.query("SELECT 1 FROM family_members WHERE id = $1 AND user_id = $2", [holder_id, userId]);
+    if (!r.rowCount) holder_id = null;
+  }
+  return { ...input, category, holder_id };
+}
+
 const FIELD_ORDER = [
-  "title", "category", "holder", "issuer", "doc_number", "issue_date", "valid_from",
-  "expiry_date", "remind_days", "amount", "currency", "location", "notes", "is_favorite",
+  "title", "category", "holder_id", "issue_date", "valid_from",
+  "expiry_date", "remind_days", "notes", "is_favorite",
 ] as const;
 
-export async function createDocument(userId: string, input: DocumentInput) {
+export async function createDocument(userId: string, raw: DocumentInput) {
   return transaction(async (client) => {
+    const input = await ownedRefs(client, userId, raw);
     const values = FIELD_ORDER.map((k) => input[k]);
     const placeholders = FIELD_ORDER.map((_, i) => `$${i + 2}`).join(", ");
     const { rows } = await client.query<{ id: string }>(
@@ -348,6 +441,7 @@ export async function createDocument(userId: string, input: DocumentInput) {
       [userId, ...values],
     );
     await setTags(client, userId, rows[0].id, input.tags);
+    await setFields(client, rows[0].id, input.fields);
     return rows[0].id;
   });
 }
@@ -356,10 +450,11 @@ export async function createDocument(userId: string, input: DocumentInput) {
 export async function updateDocument(
   userId: string,
   id: string,
-  input: DocumentInput,
+  raw: DocumentInput,
   removeFileIds: string[] = [],
 ): Promise<string[] | null> {
   return transaction(async (client) => {
+    const input = await ownedRefs(client, userId, raw);
     const sets = FIELD_ORDER.map((k, i) => `${k} = $${i + 3}`).join(", ");
     const res = await client.query(
       `UPDATE documents SET ${sets}, updated_at = now() WHERE id = $1 AND user_id = $2`,
@@ -367,6 +462,7 @@ export async function updateDocument(
     );
     if (res.rowCount === 0) return null;
     await setTags(client, userId, id, input.tags);
+    await setFields(client, id, input.fields);
 
     const ids = removeFileIds.filter(isUuid);
     if (!ids.length) return [];

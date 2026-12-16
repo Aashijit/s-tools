@@ -3,15 +3,20 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { CATEGORIES, SORTS, STATUSES, categoryLabel } from "@/lib/constants";
+import { SORTS, STATUSES, categoryLabel, categoryOptions, relationLabel, type Member } from "@/lib/constants";
+import { DateInput } from "@/components/DateInput";
 import { formatDate } from "@/lib/format";
 import { FilterIcon, StarIcon, XIcon } from "@/components/icons";
 
-type Props = { tags: { name: string; count: number }[]; holders: string[] };
+type Props = {
+  tags: { name: string; count: number }[];
+  members: Member[];
+  categories: { id: string; name: string }[];
+};
 
 const FILTER_KEYS = ["tags", "category", "status", "holder", "from", "to", "fav"] as const;
 
-export function FilterBar({ tags, holders }: Props) {
+export function FilterBar({ tags, members, categories }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -45,8 +50,13 @@ export function FilterBar({ tags, holders }: Props) {
   // Removable chips for whatever is active.
   const active: { label: string; clear: () => void }[] = [
     ...selectedTags.map((t) => ({ label: `#${t}`, clear: () => toggleTag(t) })),
-    ...(params.get("category") ? [{ label: categoryLabel(params.get("category")!), clear: () => update({ category: null }) }] : []),
-    ...(params.get("holder") ? [{ label: params.get("holder")!, clear: () => update({ holder: null }) }] : []),
+    ...(params.get("category") ? [{ label: categoryLabel(params.get("category")!, categories), clear: () => update({ category: null }) }] : []),
+    ...(params.get("holder")
+      ? [{
+          label: params.get("holder") === "me" ? "Me" : (members.find((m) => m.id === params.get("holder"))?.name ?? "Family member"),
+          clear: () => update({ holder: null }),
+        }]
+      : []),
     ...(params.get("from") || params.get("to")
       ? [{
           label: `Uploaded ${params.get("from") ? formatDate(params.get("from")) : "…"} – ${params.get("to") ? formatDate(params.get("to")) : "now"}`,
@@ -99,7 +109,8 @@ export function FilterBar({ tags, holders }: Props) {
       {open && createPortal(
         <FilterSheet
           tags={tags}
-          holders={holders}
+          members={members}
+          categories={categories}
           params={params}
           onClose={() => setOpen(false)}
           onApply={(changes) => {
@@ -114,7 +125,7 @@ export function FilterBar({ tags, holders }: Props) {
 }
 
 function FilterSheet({
-  tags, holders, params, onClose, onApply,
+  tags, members, categories, params, onClose, onApply,
 }: Props & {
   params: URLSearchParams;
   onClose: () => void;
@@ -209,14 +220,14 @@ function FilterSheet({
               ))}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <label>
-                <span className="field-label">From</span>
-                <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="input" />
-              </label>
-              <label>
-                <span className="field-label">To</span>
-                <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="input" />
-              </label>
+              <div>
+                <label htmlFor="filter-from" className="field-label">From</label>
+                <DateInput id="filter-from" value={from} max={to || undefined} onChange={setFrom} />
+              </div>
+              <div>
+                <label htmlFor="filter-to" className="field-label">To</label>
+                <DateInput id="filter-to" value={to} min={from || undefined} onChange={setTo} />
+              </div>
             </div>
           </Section>
 
@@ -232,16 +243,26 @@ function FilterSheet({
           <Section title="Category">
             <select value={category} onChange={(e) => setCategory(e.target.value)} className="input">
               <option value="">All categories</option>
-              {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+              {(["professional", "personal", "custom"] as const).map((g) => {
+                const list = categoryOptions(categories).filter((c) => c.group === g);
+                return list.length ? (
+                  <optgroup key={g} label={g === "custom" ? "Your categories" : g === "professional" ? "Professional" : "Personal"}>
+                    {list.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </optgroup>
+                ) : null;
+              })}
             </select>
           </Section>
 
-          {holders.length > 0 && (
+          {members.length > 0 && (
             <Section title="Belongs to">
               <div className="flex flex-wrap gap-2">
                 <button onClick={() => setHolder("")} className={`chip ${!holder ? "chip-on" : ""}`}>Anyone</button>
-                {holders.map((h) => (
-                  <button key={h} onClick={() => setHolder(h)} className={`chip ${holder.toLowerCase() === h.toLowerCase() ? "chip-on" : ""}`}>{h}</button>
+                <button onClick={() => setHolder("me")} className={`chip ${holder === "me" ? "chip-on" : ""}`}>Me</button>
+                {members.map((m) => (
+                  <button key={m.id} onClick={() => setHolder(m.id)} className={`chip ${holder === m.id ? "chip-on" : ""}`}>
+                    {m.name} <span className="opacity-60">{relationLabel(m.relation)}</span>
+                  </button>
                 ))}
               </div>
             </Section>
