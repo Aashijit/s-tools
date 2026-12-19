@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
+import { APP_TAGLINE } from "@/lib/app-info";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: { default: "Sunflower Tools", template: "%s · Sunflower Tools" },
-  description: "Your everyday tools, in one place.",
+  description: APP_TAGLINE,
   appleWebApp: { capable: true, title: "Sunflower", statusBarStyle: "default" },
 };
 

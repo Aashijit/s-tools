@@ -14,13 +14,26 @@ export function SunflowerMark({ size = 40, className = "" }: { size?: number; cl
   );
 }
 
-export function Wordmark({ size = 32 }: { size?: number }) {
+/** "Sunflower Tools" with the section it is for (e.g. "for Doctors") underneath. */
+export function Wordmark({ size = 32, section }: { size?: number; section?: string }) {
   return (
     <span className="inline-flex items-center gap-2.5">
       <SunflowerMark size={size} />
-      <span className="text-lg font-bold tracking-tight">
-        Sunflower <span className="font-normal">Tools</span>
+      <span className="flex flex-col leading-tight">
+        <span className="text-lg font-bold tracking-tight">
+          Sunflower <span className="font-normal">Tools</span>
+        </span>
+        {section && <span className="text-xs font-semibold uppercase tracking-wider text-mute">for {section}</span>}
       </span>
+    </span>
+  );
+}
+
+/** A small "For doctors only" pill. */
+export function SectionBadge({ section }: { section: string }) {
+  return (
+    <span className="inline-flex items-center rounded-full bg-sun px-3 py-1 text-xs font-bold uppercase tracking-wider text-ink">
+      For {section.toLowerCase()} only
     </span>
   );
 }
