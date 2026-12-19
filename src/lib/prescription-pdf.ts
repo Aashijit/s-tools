@@ -1,7 +1,7 @@
 import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { formatDate, todayISO } from "./format";
-import { frequencyHint, medicineLine, patientSummary } from "./patients-core";
+import { frequencyHint, medicineLine, patientSummary, prescriptionFileName } from "./patients-core";
 import type { Pad, RecordDetail } from "./patients";
 
 // A4 in points.
@@ -193,4 +193,19 @@ export async function prescriptionPdf(record: RecordDetail, pad: Pad | null, fal
   }
 
   return pdf.save();
+}
+
+/** The prescription PDF as an HTTP response. ?download=1 to save. */
+export async function prescriptionPdfResponse(req: Request, record: RecordDetail, pad: Pad | null, fallbackName: string) {
+  const bytes = await prescriptionPdf(record, pad, fallbackName);
+  const download = new URL(req.url).searchParams.get("download") === "1";
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Length": String(bytes.length),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${prescriptionFileName(record)}"`,
+    },
+  });
 }

@@ -40,6 +40,16 @@ async function Account() {
         </div>
       </div>
 
+      {user.is_admin && (
+        <Link href="/admin" className="flex items-center gap-3 rounded-3xl bg-ink px-5 py-4 text-paper active:opacity-90">
+          <span className="flex-1">
+            <span className="block font-semibold">Admin dashboard</span>
+            <span className="block text-sm text-paper/70">All users and their data, read-only</span>
+          </span>
+          <ChevronRight />
+        </Link>
+      )}
+
       <div className="grid grid-cols-3 gap-3 text-center">
         {[
           ["Documents", stats.total],
