@@ -8,7 +8,7 @@ import { CalendarIcon, ChevronLeft, ChevronRight, ListIcon, PlusIcon, WalletIcon
 import { requireUser } from "@/lib/auth";
 import { loadCalendar } from "@/lib/earnings";
 import {
-  addDays, addMonths, formatMoney, formatMonth, isMonth, kindLabel, monthEnd, monthOf, monthStart,
+  LOG_LOOKBACK_DAYS, addDays, addMonths, formatMoney, formatMonth, isMonth, kindLabel, monthEnd, monthOf, monthStart,
   needsLogging, summarizeMonth, type Occurrence,
 } from "@/lib/earnings-core";
 import { todayISO } from "@/lib/format";
@@ -32,8 +32,6 @@ export default function EarningsPage({ searchParams }: PageProps<"/earnings">) {
     </>
   );
 }
-
-const LOG_LOOKBACK_DAYS = 31;
 
 function groupByDay(items: Occurrence[]): AgendaDay[] {
   const days = new Map<string, Occurrence[]>();

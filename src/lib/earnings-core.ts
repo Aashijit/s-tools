@@ -419,8 +419,24 @@ export function summarizeMonth(engagements: Engagement[], occurrences: Occurrenc
 }
 
 /** A past block still marked planned, on an engagement that is paid per session. */
-export const needsLogging = (e: { kind: Kind }, o: Occurrence, today: string) =>
-  e.kind !== "salary" && o.status === "planned" && o.date < today;
+export const needsLogging = (e: { kind: Kind }, o: Occurrence, today: string, now?: Now) =>
+  e.kind !== "salary" && o.status === "planned" && (now ? hasEnded(o, now) : o.date < today);
+
+/** How far back an unlogged session is still shown as waiting to be logged. */
+export const LOG_LOOKBACK_DAYS = 31;
+
+/** A moment in the user's own timezone: a date and minutes since its midnight. */
+export type Now = { date: string; min: number };
+const EPOCH = "2000-01-01";
+/** Minutes since EPOCH, so a date + time can be compared across days. */
+export const stamp = (date: string, min: number) => daysBetween(EPOCH, date) * 1440 + min;
+/** Start and end of an occurrence as stamps; a range ending at or before its start ends the next day. */
+export function occurrenceSpan(o: Pick<Occurrence, "date" | "start_time" | "end_time">) {
+  const start = stamp(o.date, minutes(o.start_time));
+  return { start, end: start + durationMin(o.start_time, o.end_time) };
+}
+export const hasEnded = (o: Pick<Occurrence, "date" | "start_time" | "end_time">, now: Now) =>
+  occurrenceSpan(o).end <= stamp(now.date, now.min);
 
 /** e.g. ["Mon, Thu · 17:00–20:00", "Sat · 10:00–13:00"]. */
 export function scheduleSummary(e: Pick<Engagement, "is_recurring" | "slots">) {
