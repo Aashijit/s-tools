@@ -76,8 +76,13 @@ src/components/       UI (BottomNav, DocumentCard, documents/* form, search, fil
 
 ## How it works
 
-- **Auth:** email + password. The session cookie holds a random token; only its SHA-256 hash
-  is stored in `sessions`. Every page and API route re-checks the session server-side.
+- **Auth:** email + password, or Google sign-in. The session cookie holds a random token; only its
+  SHA-256 hash is stored in `sessions`. Every page and API route re-checks the session server-side.
+- **Google sign-in** (`src/lib/google.ts`, `/api/auth/google`): OpenID Connect code flow with PKCE,
+  `state` and `nonce`. Users are matched by Google's `sub`; on first use a verified Google email
+  links to an existing account with that email, otherwise a password-less account is created.
+  Needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `APP_URL`; redirect URI
+  `<APP_URL>/api/auth/google/callback`.
 - **Uploads:** photos are resized in the browser, then each page is uploaded separately
   (`POST /api/documents/:id/files`), so on a weak connection only the failed page is retried.
   The server checks the real file type from its magic bytes (JPEG/PNG/WebP/PDF only).
