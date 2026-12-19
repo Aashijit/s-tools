@@ -10,7 +10,7 @@
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "services:up": "docker compose up -d",
     "setup": "docker compose up -d && npm run db:migrate && npm run storage:init",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "storage:init": "node --env-file=.env.local scripts/storage-init.mjs"
   },
   "dependencies": {

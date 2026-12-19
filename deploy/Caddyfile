@@ -1,0 +1,9 @@
+# Automatic HTTPS (Let's Encrypt) for sunflower.tools.
+sunflower.tools {
+	encode zstd gzip
+	reverse_proxy app:3000
+}
+
+www.sunflower.tools {
+	redir https://sunflower.tools{uri} permanent
+}
