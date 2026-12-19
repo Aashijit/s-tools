@@ -5,6 +5,7 @@ import { SunflowerMark } from "@/components/Logo";
 import { ChevronRight } from "@/components/icons";
 import { PageHeader } from "@/components/PageHeader";
 import { Bar } from "@/components/Skeleton";
+import { APP_SECTION, APP_VERSION } from "@/lib/app-info";
 import { requireUser } from "@/lib/auth";
 import { documentStats, listCategories, listMembers } from "@/lib/documents";
 import { CustomCategories, FamilyMembers } from "@/components/documents/ManageLists";
@@ -88,9 +89,12 @@ async function Account() {
         <button type="submit" className="btn btn-outline w-full">Sign out</button>
       </form>
 
-      <p className="flex items-center justify-center gap-2 pt-6 text-sm text-mute">
-        <SunflowerMark size={18} /> Sunflower Tools
-      </p>
+      <div className="pt-6 text-center text-sm text-mute">
+        <p className="flex items-center justify-center gap-2">
+          <SunflowerMark size={18} /> Sunflower Tools for {APP_SECTION}
+        </p>
+        <p className="mt-1 text-xs">Version {APP_VERSION}</p>
+      </div>
     </div>
   );
 }

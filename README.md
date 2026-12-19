@@ -137,5 +137,11 @@ Handy commands on the server (`ssh deploy@<vps>`, then `cd /opt/sunflower`):
 `docker compose ps`, `docker compose logs -f app`,
 `docker compose exec postgres pg_dump -U sunflower sunflower > backup.sql`.
 
+### Releasing
+
+Every deploy bumps the version in `package.json` (shown on the sign-in and Account pages) in the
+same PR as the change: `npm version patch|minor|major --no-git-tag-version` (patch for fixes,
+minor for new features). Merging that PR to `main` deploys it.
+
 Other hosts: point `DATABASE_URL` at your Postgres and `S3_*` at AWS S3, Cloudflare R2, etc.
 (`S3_FORCE_PATH_STYLE=false` for AWS). Serve over HTTPS: session cookies are `Secure` in production.

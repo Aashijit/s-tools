@@ -4,6 +4,7 @@ import { Wordmark } from "@/components/Logo";
 import { Bar } from "@/components/Skeleton";
 import { TodaysWork } from "@/components/earnings/TodaysWork";
 import { ChevronRight, FileIcon, PatientsIcon, SparkIcon, WalletIcon } from "@/components/icons";
+import { APP_SECTION } from "@/lib/app-info";
 import { requireUser } from "@/lib/auth";
 import { documentStats } from "@/lib/documents";
 import { loadCalendar } from "@/lib/earnings";
@@ -15,7 +16,7 @@ export default function HomePage() {
   return (
     <>
       <header className="flex min-h-16 items-center pt-[env(safe-area-inset-top)]">
-        <Wordmark />
+        <Wordmark section={APP_SECTION} />
       </header>
       <Suspense fallback={<HomeSkeleton />}>
         <Home />
