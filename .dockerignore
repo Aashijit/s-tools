@@ -1,0 +1,11 @@
+.git
+.github
+.next
+node_modules
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+deploy
+docker-compose.yml
+README.md

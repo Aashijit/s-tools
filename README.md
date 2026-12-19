@@ -93,9 +93,29 @@ src/components/       UI (BottomNav, DocumentCard, documents/* form, search, fil
 2. Put its queries in `src/lib/<tool>.ts`.
 3. Add pages under `src/app/(main)/<tool>/` and a card on the home hub (`src/app/(main)/page.tsx`).
 
-## Production notes
+## Production
 
-- Point `DATABASE_URL` at your Postgres and `S3_*` at AWS S3, Cloudflare R2, etc.
-  (`S3_FORCE_PATH_STYLE=false` for AWS).
-- Serve over HTTPS: session cookies are `Secure` in production.
-- Local storage uses SeaweedFS (the MinIO images are no longer published publicly).
+Live at **https://sunflower.tools**, on a Hostinger VPS (Ubuntu, Docker Compose):
+
+| Service | Image | Notes |
+| --- | --- | --- |
+| `caddy` | `caddy:2-alpine` | Only public service (80/443). Automatic Let's Encrypt HTTPS; `www` → apex. |
+| `app` | `sunflower-tools` (this repo's `Dockerfile`) | Next.js standalone server. Runs migrations + bucket init on start. |
+| `postgres` | `postgres:17-alpine` | Data in the `pgdata` volume. |
+| `storage` | `chrislusf/seaweedfs` | S3-compatible; files in the `storagedata` volume. |
+
+Stack files: `deploy/docker-compose.yml`, `deploy/Caddyfile`. On the server they live in
+`/opt/sunflower/` next to `.env` (generated DB and S3 secrets) and `s3.json`. Neither of those is in git.
+
+**CI/CD** (`.github/workflows/ci-cd.yml`, GitHub Actions):
+- Every PR and push: `lint`, `typecheck`, `build`.
+- Push to `main`: builds the Docker image, streams it to the VPS over SSH (`docker load`, no registry),
+  copies the stack files, runs `docker compose up -d`, then smoke-tests `https://sunflower.tools/login`.
+- Repo secrets: `DEPLOY_SSH_KEY` (key for the `deploy` user), `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`, `DEPLOY_USER`.
+
+Handy commands on the server (`ssh deploy@<vps>`, then `cd /opt/sunflower`):
+`docker compose ps`, `docker compose logs -f app`,
+`docker compose exec postgres pg_dump -U sunflower sunflower > backup.sql`.
+
+Other hosts: point `DATABASE_URL` at your Postgres and `S3_*` at AWS S3, Cloudflare R2, etc.
+(`S3_FORCE_PATH_STYLE=false` for AWS). Serve over HTTPS: session cookies are `Secure` in production.
