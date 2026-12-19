@@ -6,7 +6,7 @@ import { Field, Segmented } from "@/components/FormBits";
 import { AlertIcon, PlusIcon, XIcon } from "@/components/icons";
 import {
   durationHours, formatDay, formatHours, formatMoney, formatTimeRange, kindLabel, needsLogging, sessionAmount,
-  type EngagementRates, type Occurrence, type SessionStatus,
+  type EngagementRates, type Now, type Occurrence, type SessionStatus,
 } from "@/lib/earnings-core";
 import { TimeRange } from "./EngagementForm";
 
@@ -29,6 +29,7 @@ export function Agenda({
   dayHeaders = true,
   hideEmptyDays = false,
   canAdd = true,
+  now,
 }: {
   days: AgendaDay[];
   engagements: AgendaEngagement[];
@@ -37,6 +38,8 @@ export function Agenda({
   hideEmptyDays?: boolean;
   /** Show the per-day "Add" button for one-off shifts. */
   canAdd?: boolean;
+  /** The user's current time: a session is "Log it" once it has ended, not only once its day is over. */
+  now?: Now;
 }) {
   const byId = new Map(engagements.map((e) => [e.id, e]));
   const [open, setOpen] = useState<Occurrence | null>(null);
@@ -72,7 +75,7 @@ export function Agenda({
                   {items.map((o) => {
                     const e = byId.get(o.engagement_id);
                     return e ? (
-                      <li key={o.key}><OccurrenceCard o={o} e={e} today={today} onOpen={() => setOpen(o)} /></li>
+                      <li key={o.key}><OccurrenceCard o={o} e={e} today={today} now={now} onOpen={() => setOpen(o)} /></li>
                     ) : null;
                   })}
                 </ul>
@@ -92,12 +95,14 @@ export function Agenda({
 
 /* ───────────────────────── Card ───────────────────────── */
 
-function OccurrenceCard({ o, e, today, onOpen }: { o: Occurrence; e: AgendaEngagement; today: string; onOpen: () => void }) {
+function OccurrenceCard({ o, e, today, now, onOpen }: {
+  o: Occurrence; e: AgendaEngagement; today: string; now?: Now; onOpen: () => void;
+}) {
   const money = (n: number) => formatMoney(n, e.currency);
   let badge: React.ReactNode;
   if (o.status === "cancelled") badge = <span className="text-sm font-semibold text-mute line-through">Cancelled</span>;
   else if (o.status === "done") badge = <span className="text-sm font-bold">{e.kind === "salary" ? "Done ✓" : `✓ ${money(o.earned)}`}</span>;
-  else if (needsLogging(e, o, today)) badge = <span className="rounded-full bg-sun px-2.5 py-1 text-xs font-bold text-ink">Log it</span>;
+  else if (needsLogging(e, o, today, now)) badge = <span className="rounded-full bg-sun px-2.5 py-1 text-xs font-bold text-ink">Log it</span>;
   else if (o.projected > 0) badge = <span className="text-sm text-mute">~{money(o.projected)}</span>;
 
   const detail =

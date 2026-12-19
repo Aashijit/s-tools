@@ -2,12 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Wordmark } from "@/components/Logo";
 import { Bar } from "@/components/Skeleton";
+import { TodaysWork } from "@/components/earnings/TodaysWork";
 import { ChevronRight, FileIcon, PatientsIcon, SparkIcon, WalletIcon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
 import { documentStats } from "@/lib/documents";
 import { loadCalendar } from "@/lib/earnings";
 import { patientStats } from "@/lib/patients";
-import { formatMoney, monthEnd, monthOf, monthStart, summarizeMonth } from "@/lib/earnings-core";
+import { LOG_LOOKBACK_DAYS, addDays, formatMoney, monthEnd, monthOf, monthStart, summarizeMonth } from "@/lib/earnings-core";
 import { todayISO } from "@/lib/format";
 
 export default function HomePage() {
@@ -27,22 +28,27 @@ async function Home() {
   const user = await requireUser();
   const today = todayISO();
   const ym = monthOf(today);
+  // One day of slack each side: the browser decides what "today" is, and the
+  // server's timezone may differ from the user's.
+  const from = addDays(today, -(LOG_LOOKBACK_DAYS + 1));
+  const to = addDays(today, 1);
   const [stats, cal, patients] = await Promise.all([
     documentStats(user.id),
-    loadCalendar(user.id, monthStart(ym), monthEnd(ym)),
+    loadCalendar(user.id, from < monthStart(ym) ? from : monthStart(ym), to > monthEnd(ym) ? to : monthEnd(ym)),
     patientStats(user.id),
   ]);
   const earnings = summarizeMonth(cal.engagements, cal.occurrences, ym, today).totals;
+  const work = cal.occurrences.filter((o) => o.date >= from && o.date <= to && o.status === "planned");
   // "Dr Asha Rao" → "Asha": skip a leading title.
   const words = user.name.trim().split(/\s+/);
-  const first = (/^(dr|prof|mr|mrs|ms|mx)\.?$/i.test(words[0]) && words[1]) || words[0];
+  const firstName = (/^(dr|prof|mr|mrs|ms|mx)\.?$/i.test(words[0]) && words[1]) || words[0];
   const attention = stats.expiring + stats.expired;
 
   return (
     <div className="space-y-6 pt-4">
       <div>
         <p className="text-mute">Hello,</p>
-        <h1 className="text-3xl font-bold tracking-tight">{first}</h1>
+        <h1 className="text-3xl font-bold tracking-tight">{firstName}</h1>
       </div>
 
       {attention > 0 && (
@@ -59,6 +65,8 @@ async function Home() {
           <ChevronRight />
         </Link>
       )}
+
+      <TodaysWork engagements={cal.engagements} occurrences={work} />
 
       <section>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wider text-mute">Your tools</h2>
