@@ -22,13 +22,15 @@ export function Cover({
   );
 }
 
-export function DocumentCard({ doc, categories = [] }: { doc: DocumentListItem; categories?: { id: string; name: string }[] }) {
+export function DocumentCard({
+  doc, categories = [], href = `/documents/${doc.id}`, fileBase,
+}: { doc: DocumentListItem; categories?: { id: string; name: string }[]; href?: string; fileBase?: string }) {
   return (
     <Link
-      href={`/documents/${doc.id}`}
+      href={href}
       className="card flex gap-4 p-3 transition active:scale-[0.99] active:bg-soft"
     >
-      <Cover fileId={doc.cover_file_id} mime={doc.cover_mime} className="h-20 w-16 shrink-0" />
+      <Cover fileId={doc.cover_file_id} mime={doc.cover_mime} fileBase={fileBase} className="h-20 w-16 shrink-0" />
       <div className="min-w-0 flex-1 py-0.5">
         <div className="flex items-start gap-2">
           <h3 className="min-w-0 flex-1 truncate text-base font-semibold">{doc.title}</h3>

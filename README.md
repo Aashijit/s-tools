@@ -92,6 +92,21 @@ src/components/       UI (BottomNav, DocumentCard, documents/* form, search, fil
   storage location or a tag. Filters: tags (all must match), category, validity status,
   holder, upload-date range, starred; sort by upload date, name or expiry.
 
+## Admin
+
+Admins see a read-only dashboard at `/admin`: totals, weekly sign-ups and activity, every user
+with their documents, patients (records, prescriptions, PDFs) and earnings. Nothing can be edited
+there. Every admin page view and file open is written to `admin_audit_log` and shown under
+**Audit log**. Non-admins get a 404 (checked in `src/proxy.ts` and again in each page and API route).
+
+Admin is a flag on an existing account (`users.is_admin`), set only from the command line:
+
+```bash
+npm run admin -- grant you@example.com     # local
+docker compose exec app node scripts/admin.mjs grant you@example.com   # on the server, in /opt/sunflower
+# also: list, revoke <email>
+```
+
 ## Adding a tool
 
 1. Add tables in a new `db/migrations/00N_<tool>.sql`.

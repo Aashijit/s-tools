@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { sql, sqlOne } from "./db";
@@ -9,7 +9,7 @@ import { sql, sqlOne } from "./db";
 export const SESSION_COOKIE = "sf_session";
 const SESSION_DAYS = 30;
 
-export type User = { id: string; email: string; name: string };
+export type User = { id: string; email: string; name: string; is_admin: boolean };
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -50,7 +50,7 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   return sqlOne<User>(
-    `SELECT u.id, u.email, u.name
+    `SELECT u.id, u.email, u.name, u.is_admin
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [hashToken(token)],
@@ -62,5 +62,23 @@ export async function requireUser(): Promise<User> {
   const user = await getCurrentUser();
   // Stale/expired cookie: clear it via the sign-out route, then land on /login.
   if (!user) redirect("/api/auth/signout");
+  return user;
+}
+
+/** For the proxy: is this session token an admin's? Uses no request APIs. */
+export async function isAdminSession(token: string | undefined) {
+  if (!token) return false;
+  const row = await sqlOne<{ is_admin: boolean }>(
+    `SELECT u.is_admin FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = $1 AND s.expires_at > now()`,
+    [hashToken(token)],
+  );
+  return row?.is_admin === true;
+}
+
+/** For admin pages: a plain 404 for everyone else, so the area isn't advertised. */
+export async function requireAdmin(): Promise<User> {
+  const user = await requireUser();
+  if (!user.is_admin) notFound();
   return user;
 }
