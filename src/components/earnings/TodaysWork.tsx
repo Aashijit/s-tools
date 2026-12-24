@@ -1,26 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
+import { useState } from "react";
 import { Bar } from "@/components/Skeleton";
-import { LOG_LOOKBACK_DAYS, addDays, occurrenceSpan, stamp, type Now, type Occurrence } from "@/lib/earnings-core";
-import { Agenda, type AgendaDay, type AgendaEngagement } from "./Agenda";
+import { LOG_LOOKBACK_DAYS, addDays, isRunning, occurrenceSpan, stamp, type Occurrence } from "@/lib/earnings-core";
+import { Agenda, SessionSheet, type AgendaDay, type AgendaEngagement } from "./Agenda";
+import { RunningCard } from "./RunningCard";
+import { useNow } from "./useNow";
 
 const MAX_TO_LOG = 5;
-
-/* The user's clock, not the server's: the server may run in another timezone.
-   Ticks every 30 s so a session moves from "Later today" to "On now" to "Not logged yet". */
-const subscribe = (cb: () => void) => {
-  const id = setInterval(cb, 30_000);
-  return () => clearInterval(id);
-};
-const minuteNow = () => Math.floor(Date.now() / 60_000);
-
-function toNow(minute: number): Now {
-  const d = new Date(minute * 60_000);
-  const date = new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-  return { date, min: d.getHours() * 60 + d.getMinutes() };
-}
 
 function groupByDay(items: Occurrence[]): AgendaDay[] {
   const days = new Map<string, Occurrence[]>();
@@ -30,37 +18,43 @@ function groupByDay(items: Occurrence[]): AgendaDay[] {
 
 /**
  * The home page's work list, sorted by where each session stands right now:
- * on now, later today, or over and not logged yet. Done and cancelled sessions,
- * sessions on other days still to come, and salaried work (nothing to log) are left out.
+ * running now, later today, or over and not logged yet. Done and cancelled sessions and
+ * sessions on other days still to come are left out. Salaried work shows only while it
+ * runs: there is nothing to log for it.
  *
  * `occurrences` must cover from LOG_LOOKBACK_DAYS + 1 days back to tomorrow, so the
  * user's "today" is covered whatever the server's timezone.
  */
 export function TodaysWork({ engagements, occurrences }: { engagements: AgendaEngagement[]; occurrences: Occurrence[] }) {
-  const minute = useSyncExternalStore(subscribe, minuteNow, () => null);
+  const now = useNow();
+  const [open, setOpen] = useState<Occurrence | null>(null);
 
-  if (minute === null) {
+  if (!now) {
     return occurrences.length ? <Bar className="h-24 w-full rounded-3xl" /> : null;
   }
 
-  const now = toNow(minute);
   const t = stamp(now.date, now.min);
-  const kinds = new Map(engagements.map((e) => [e.id, e.kind]));
+  const byId = new Map(engagements.map((e) => [e.id, e]));
   const oldest = stamp(addDays(now.date, -LOG_LOOKBACK_DAYS), 0);
 
-  const onNow: Occurrence[] = [];
+  const running: Occurrence[] = [];
   const later: Occurrence[] = [];
   const toLog: Occurrence[] = [];
   for (const o of occurrences) {
-    if (o.status !== "planned" || kinds.get(o.engagement_id) === "salary") continue;
+    const e = byId.get(o.engagement_id);
+    if (!e || o.status !== "planned") continue;
+    if (isRunning(o, now)) {
+      if (!e.archived) running.push(o);
+      continue;
+    }
+    if (e.kind === "salary") continue;
     const { start, end } = occurrenceSpan(o);
     if (end <= t) {
       if (end > oldest) toLog.push(o);
-    } else if (start <= t) onNow.push(o);
-    else if (o.date === now.date) later.push(o);
+    } else if (start > t && o.date === now.date) later.push(o);
   }
 
-  if (!onNow.length && !later.length && !toLog.length) return null;
+  if (!running.length && !later.length && !toLog.length) return null;
 
   // Most recent first: what was just worked is the easiest to remember.
   const recent = groupByDay(toLog.slice(-MAX_TO_LOG)).reverse();
@@ -73,13 +67,19 @@ export function TodaysWork({ engagements, occurrences }: { engagements: AgendaEn
         <Link href="/earnings/calendar" className="text-sm font-semibold text-mute underline">Calendar</Link>
       </div>
 
-      {onNow.length > 0 && (
-        <div>
-          <h3 className="mb-2 flex items-center gap-2 text-sm font-bold">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-sun-deep" aria-hidden /> On now
-          </h3>
-          <Agenda {...props} days={[{ date: now.date, items: onNow }]} dayHeaders={false} />
-        </div>
+      {running.length > 0 && (
+        <ul className="space-y-3">
+          {running.map((o) => {
+            const e = byId.get(o.engagement_id)!;
+            return (
+              <li key={o.key}>
+                <button type="button" onClick={() => setOpen(o)} className="block w-full active:scale-[0.99]">
+                  <RunningCard name={e.name} color={e.color} kind={e.kind} o={o} now={now} overlaps={o.overlaps} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {later.length > 0 && (
@@ -100,6 +100,10 @@ export function TodaysWork({ engagements, occurrences }: { engagements: AgendaEn
             </Link>
           )}
         </div>
+      )}
+
+      {open && byId.get(open.engagement_id) && (
+        <SessionSheet o={open} e={byId.get(open.engagement_id)!} onClose={() => setOpen(null)} />
       )}
     </section>
   );

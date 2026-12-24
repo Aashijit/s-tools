@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AdminNav, SectionTitle, StatTile, WeeklyBars } from "@/components/admin/AdminBits";
+import { RunningNow } from "@/components/admin/RunningNow";
 import { Bar } from "@/components/Skeleton";
 import { ChevronRight } from "@/components/icons";
 import { dashboardTotals, listUsers, logAdminView, weeklyActivity } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth";
-import { formatBytes, formatDate } from "@/lib/format";
+import { plannedAroundNow } from "@/lib/earnings";
+import { formatBytes, formatDate, todayISO } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -23,7 +25,9 @@ const count = (v: number, one: string, many = `${one}s`) => `${n(v)} ${v === 1 ?
 
 async function Dashboard() {
   const admin = await requireAdmin();
-  const [t, weeks, recent] = await Promise.all([dashboardTotals(), weeklyActivity(12), listUsers("", 5)]);
+  const [t, weeks, recent, duty] = await Promise.all([
+    dashboardTotals(), weeklyActivity(12), listUsers("", 5), plannedAroundNow(todayISO()),
+  ]);
   await logAdminView(admin, "view_dashboard");
 
   return (
@@ -31,6 +35,8 @@ async function Dashboard() {
       <AdminNav current="dashboard" />
       <div className="space-y-8">
         <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+
+        <RunningNow blocks={duty} showPerson />
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <StatTile label="Users" value={n(t.users)} sub={`+${n(t.users_7d)} this week · +${n(t.users_30d)} in 30 days`} />

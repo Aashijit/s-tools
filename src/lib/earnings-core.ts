@@ -438,6 +438,20 @@ export function occurrenceSpan(o: Pick<Occurrence, "date" | "start_time" | "end_
 export const hasEnded = (o: Pick<Occurrence, "date" | "start_time" | "end_time">, now: Now) =>
   occurrenceSpan(o).end <= stamp(now.date, now.min);
 
+/** Planned work in progress at this moment. Done and cancelled sessions are over, whatever their hours say. */
+export function isRunning(o: Pick<Occurrence, "date" | "start_time" | "end_time" | "status">, now: Now) {
+  const { start, end } = occurrenceSpan(o);
+  const t = stamp(now.date, now.min);
+  return o.status === "planned" && start <= t && t < end;
+}
+
+/** Minutes as "45 min", "3 h" or "2 h 10 min". */
+export function formatDuration(min: number) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return [h && `${h} h`, (m || !h) && `${m} min`].filter(Boolean).join(" ");
+}
+
 /** The next planned date of an engagement that has sessions; null when none is coming up. */
 export type NextDates = Map<string, string | null>;
 

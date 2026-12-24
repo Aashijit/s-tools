@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AdminNav, Crumbs, SectionTitle, StatTile } from "@/components/admin/AdminBits";
+import { RunningNow } from "@/components/admin/RunningNow";
 import { DocumentCard } from "@/components/DocumentCard";
 import { ListSkeleton } from "@/components/Skeleton";
 import { ChevronRight } from "@/components/icons";
@@ -10,6 +11,7 @@ import { getAdminUser, logAdminView } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth";
 import { relationLabel } from "@/lib/constants";
 import { listCategories, listMembers, searchDocuments } from "@/lib/documents";
+import { plannedAroundNow } from "@/lib/earnings";
 import { formatDate, todayISO } from "@/lib/format";
 import { listPatients } from "@/lib/patients";
 import { patientSummary } from "@/lib/patients-core";
@@ -29,12 +31,13 @@ async function UserView({ params }: { params: PageProps<"/admin/users/[id]">["pa
   const { id } = await params;
   const user = await getAdminUser(id);
   if (!user) notFound();
-  const [docs, patients, members, categories] = await Promise.all([
+  const today = todayISO();
+  const [docs, patients, members, categories, duty] = await Promise.all([
     searchDocuments(user.id, { limit: 200 }), listPatients(user.id, "", 200), listMembers(user.id), listCategories(user.id),
+    plannedAroundNow(today, user.id),
   ]);
   await logAdminView(admin, "view_user", user.id);
   const base = `/admin/users/${user.id}`;
-  const today = todayISO();
   const signIn = [user.has_google && "Google", user.has_password && "Password"].filter(Boolean).join(" + ") || "—";
 
   return (
@@ -63,6 +66,8 @@ async function UserView({ params }: { params: PageProps<"/admin/users/[id]">["pa
           <StatTile label="Records" value={user.records} />
           <StatTile label="Engagements" value={user.engagements} />
         </section>
+
+        <RunningNow blocks={duty} />
 
         <Link href={`${base}/earnings`} className="card flex items-center gap-3 px-5 py-4 active:bg-soft">
           <span className="flex-1 font-semibold">Earnings &amp; engagements</span>
