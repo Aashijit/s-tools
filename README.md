@@ -94,7 +94,7 @@ src/components/       UI (BottomNav, DocumentCard, documents/* form, search, fil
 
 ## Admin
 
-Admins see a read-only dashboard at `/admin`: totals, weekly sign-ups and activity, every user
+Admins see a read-only dashboard at `/admin`: engagements running now, totals, weekly sign-ups and activity, every user
 with their documents, patients (records, prescriptions, PDFs) and earnings. Nothing can be edited
 there. Every admin page view and file open is written to `admin_audit_log` and shown under
 **Audit log**. Non-admins get a 404 (checked in `src/proxy.ts` and again in each page and API route).

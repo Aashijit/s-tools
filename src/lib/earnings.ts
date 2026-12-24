@@ -4,7 +4,7 @@ import { sql, sqlOne, transaction } from "./db";
 import { isUuid } from "./documents";
 import {
   COLORS, DEFAULT_CURRENCY, KINDS, activeOn, addDays, expand, formatDay, formatTimeRange, isISODate, isTime,
-  overlappingPairs, sessionAmount, type Engagement, type Kind, type NextDates, type Session, type SessionStatus,
+  overlappingPairs, sessionAmount, type Engagement, type Kind, type NextDates, type Occurrence, type Session, type SessionStatus,
 } from "./earnings-core";
 
 /* ───────────────────────── Reads ───────────────────────── */
@@ -88,6 +88,41 @@ export async function loadCalendar(userId: string, from: string, to: string) {
     .filter((e) => !e.archived || withSessions.has(e.id) || (e.kind === "salary" && e.end_date))
     .map((e) => (e.archived ? { ...e, slots: [], is_recurring: false } : e));
   return { engagements, sessions, occurrences: expand(engagements, sessions, from, to) };
+}
+
+/** A planned block of work with whose it is, for the admin view. */
+export type DutyBlock = Pick<Occurrence, "key" | "date" | "start_time" | "end_time" | "status"> &
+  Pick<Engagement, "name" | "color" | "kind"> & { user_id: string; user_name: string };
+
+/**
+ * Planned work from two days ago to tomorrow, for everyone or one user: enough to tell what
+ * is running now in any timezone, overnight shifts included. For admin pages only.
+ */
+export async function plannedAroundNow(today: string, userId?: string): Promise<DutyBlock[]> {
+  const [from, to] = [addDays(today, -2), addDays(today, 1)];
+  const engagements = await sql<Engagement & { user_id: string; user_name: string }>(
+    `SELECT ${ENGAGEMENT_COLUMNS}, u.id AS user_id, u.name AS user_name
+       FROM engagements e JOIN users u ON u.id = e.user_id
+      WHERE NOT e.archived ${userId ? "AND e.user_id = $1" : ""}
+      ORDER BY lower(u.name), lower(e.name)`,
+    userId ? [userId] : [],
+  );
+  if (!engagements.length) return [];
+  const sessions = await sql<Session>(
+    `SELECT ${SESSION_COLUMNS} FROM engagement_sessions x
+      WHERE x.engagement_id = ANY($1::uuid[]) AND x.date BETWEEN $2 AND $3`,
+    [engagements.map((e) => e.id), from, to],
+  );
+  const byEngagement = Map.groupBy(sessions, (s) => s.engagement_id);
+  // One engagement at a time: clashes between them don't matter here.
+  return engagements.flatMap((e) =>
+    expand([e], byEngagement.get(e.id) ?? [], from, to)
+      .filter((o) => o.status === "planned")
+      .map((o) => ({
+        key: o.key, date: o.date, start_time: o.start_time, end_time: o.end_time, status: o.status,
+        name: e.name, color: e.color, kind: e.kind, user_id: e.user_id, user_name: e.user_name,
+      })),
+  );
 }
 
 /* ───────────────────────── Engagement input ───────────────────────── */

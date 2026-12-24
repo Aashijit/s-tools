@@ -166,7 +166,7 @@ function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle
   );
 }
 
-function SessionSheet({ o, e, onClose }: { o: Occurrence; e: AgendaEngagement; onClose: () => void }) {
+export function SessionSheet({ o, e, onClose }: { o: Occurrence; e: AgendaEngagement; onClose: () => void }) {
   const router = useRouter();
   const [status, setStatus] = useState<SessionStatus>(o.status === "planned" ? "done" : o.status);
   const [start, setStart] = useState(o.start_time);
