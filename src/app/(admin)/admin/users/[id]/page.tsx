@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AdminNav, Crumbs, SectionTitle, StatTile } from "@/components/admin/AdminBits";
+import { AddShift } from "@/components/admin/AddShift";
 import { RunningNow } from "@/components/admin/RunningNow";
 import { DocumentCard } from "@/components/DocumentCard";
 import { ListSkeleton } from "@/components/Skeleton";
@@ -11,7 +12,7 @@ import { getAdminUser, logAdminView } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth";
 import { relationLabel } from "@/lib/constants";
 import { listCategories, listMembers, searchDocuments } from "@/lib/documents";
-import { plannedAroundNow } from "@/lib/earnings";
+import { listEngagements, plannedAroundNow } from "@/lib/earnings";
 import { formatDate, todayISO } from "@/lib/format";
 import { listPatients } from "@/lib/patients";
 import { patientSummary } from "@/lib/patients-core";
@@ -32,9 +33,10 @@ async function UserView({ params }: { params: PageProps<"/admin/users/[id]">["pa
   const user = await getAdminUser(id);
   if (!user) notFound();
   const today = todayISO();
-  const [docs, patients, members, categories, duty] = await Promise.all([
+  const [docs, patients, members, categories, duty, engagements] = await Promise.all([
     searchDocuments(user.id, { limit: 200 }), listPatients(user.id, "", 200), listMembers(user.id), listCategories(user.id),
     plannedAroundNow(today, user.id),
+    listEngagements(user.id, { archived: false }),
   ]);
   await logAdminView(admin, "view_user", user.id);
   const base = `/admin/users/${user.id}`;
@@ -67,7 +69,14 @@ async function UserView({ params }: { params: PageProps<"/admin/users/[id]">["pa
           <StatTile label="Engagements" value={user.engagements} />
         </section>
 
-        <RunningNow blocks={duty} />
+        <div className="space-y-3">
+          <RunningNow blocks={duty} />
+          <AddShift
+            userId={user.id}
+            userName={user.name}
+            engagements={engagements.map((e) => ({ id: e.id, name: e.name, kind: e.kind, start_date: e.start_date, end_date: e.end_date }))}
+          />
+        </div>
 
         <Link href={`${base}/earnings`} className="card flex items-center gap-3 px-5 py-4 active:bg-soft">
           <span className="flex-1 font-semibold">Earnings &amp; engagements</span>

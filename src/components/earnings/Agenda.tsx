@@ -133,7 +133,7 @@ function OccurrenceCard({ o, e, today, now, onOpen }: {
 
 /* ───────────────────────── Sheets ───────────────────────── */
 
-function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {
+export function Sheet({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;

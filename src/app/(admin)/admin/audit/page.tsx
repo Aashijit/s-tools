@@ -20,6 +20,7 @@ const LABELS: Record<AdminAction, string> = {
   open_record_file: "Opened a record page of",
   open_prescription_pdf: "Opened a prescription PDF of",
   view_audit: "Viewed the audit log",
+  add_shift: "Added a shift for",
 };
 
 const stamp = (d: string) =>
@@ -44,7 +45,7 @@ async function Audit() {
       <div className="space-y-5">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Audit log</h1>
-          <p className="text-sm text-mute">The latest 300 admin views. Times are IST.</p>
+          <p className="text-sm text-mute">The latest 300 admin views and changes. Times are IST.</p>
         </div>
         <ol className="card divide-y-2 divide-line">
           {entries.map((e) => (

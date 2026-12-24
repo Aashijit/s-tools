@@ -1,13 +1,16 @@
 import "server-only";
 import { isUuid } from "./documents";
 import { sql, sqlOne } from "./db";
+import { getEngagement, listSessions, type SessionInput } from "./earnings";
+import { activeOn, expand } from "./earnings-core";
 import type { User } from "./auth";
 
 /* ───────────────────────── Audit log ───────────────────────── */
 
 export type AdminAction =
   | "view_dashboard" | "view_users" | "view_user" | "view_document" | "view_patient"
-  | "view_record" | "view_earnings" | "open_file" | "open_record_file" | "open_prescription_pdf" | "view_audit";
+  | "view_record" | "view_earnings" | "open_file" | "open_record_file" | "open_prescription_pdf" | "view_audit"
+  | "add_shift";
 
 /** Records an admin view. Never blocks the page on failure. */
 export async function logAdminView(admin: User, action: AdminAction, targetUserId?: string | null, targetId?: string | null) {
@@ -36,6 +39,36 @@ export async function listAudit(limit = 200) {
       ORDER BY l.created_at DESC LIMIT $1`,
     [limit],
   );
+}
+
+/* ───────────────────────── Changes ───────────────────────── */
+
+/**
+ * Adds a planned one-off shift to a user's engagement: the only thing admins can change.
+ * The shift and its audit entry are written together, so neither exists without the other.
+ */
+export async function addShiftAsAdmin(
+  admin: User, userId: string, s: SessionInput,
+): Promise<{ ok: true; data: { id: string } } | { ok: false; error: string }> {
+  const e = await getEngagement(userId, s.engagement_id);
+  if (!e || e.archived) return { ok: false, error: "Engagement not found" };
+  if (!activeOn(e, s.date)) return { ok: false, error: "That date is outside the engagement’s start and end dates" };
+  const sameDay = expand([e], await listSessions(userId, s.date, s.date, [e.id]), s.date, s.date);
+  if (sameDay.some((o) => o.status !== "cancelled" && o.start_time === s.start_time)) {
+    return { ok: false, error: `${e.name} already has a shift starting at ${s.start_time} that day` };
+  }
+  const row = await sqlOne<{ id: string }>(
+    `WITH shift AS (
+       INSERT INTO engagement_sessions (engagement_id, date, start_time, end_time, hours)
+       VALUES ($1, $2, $3, $4, $5) RETURNING id
+     ), log AS (
+       INSERT INTO admin_audit_log (admin_id, action, target_user_id, target_id)
+       SELECT $6, 'add_shift', $7, id FROM shift
+     )
+     SELECT id FROM shift`,
+    [e.id, s.date, s.start_time, s.end_time, s.hours, admin.id, userId],
+  );
+  return { ok: true, data: row! };
 }
 
 /* ───────────────────────── Dashboard ───────────────────────── */
