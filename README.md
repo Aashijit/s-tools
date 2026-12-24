@@ -10,7 +10,8 @@ A mobile-first collection of everyday tools. Black & white, with a touch of sunf
   Dates are shown and typed as dd/mm/yyyy.
 - **Earnings** (for doctors): add engagements (chambers paid per patient minus commission,
   hourly duties, monthly salary, OT by the hour or a fixed fee), plan them weekly or on specific
-  dates, see clashes, log patients/hours on the calendar, and track earned vs. planned per month.
+  dates, see clashes, log patients/hours on the calendar, and track earned vs. planned per month. **Received payment**
+  records what was actually paid, and for which month's work, to show what is still to come.
 - **Patients** (for doctors): "Log patient record" → pick a patient (search by name or phone) or
   add one on the spot → snap the paper prescription, or write one in the app (medicines with
   one-tap dose timings, advice, follow-up; "Repeat last prescription"). Written prescriptions are
@@ -59,7 +60,7 @@ src/lib/
   auth.ts             Password hashing (bcrypt), DB-backed sessions, requireUser()
   documents.ts        All document SQL: search, CRUD, tags, files
   earnings-core.ts    Earnings maths shared by server & client: calendar expansion, pay, overlaps
-  earnings.ts         All earnings SQL: engagements, weekly slots, sessions, conflict check
+  earnings.ts         All earnings SQL: engagements, weekly slots, sessions, payments, conflict check
   patients.ts         All patients SQL: patients, records, record files, prescription pad
   patients-core.ts    Patients helpers shared by server & client (age, medicine presets)
   prescription-pdf.ts Builds the prescription PDF (pdf-lib)

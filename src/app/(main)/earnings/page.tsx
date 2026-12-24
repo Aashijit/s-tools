@@ -4,12 +4,13 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { Bar } from "@/components/Skeleton";
 import { Agenda, type AgendaDay } from "@/components/earnings/Agenda";
+import { Payments, ReceivedPaymentButton } from "@/components/earnings/Payments";
 import { CalendarIcon, ChevronLeft, ChevronRight, ListIcon, PlusIcon, WalletIcon } from "@/components/icons";
 import { requireUser } from "@/lib/auth";
-import { loadCalendar } from "@/lib/earnings";
+import { listEngagements, listPayments, loadCalendar } from "@/lib/earnings";
 import {
   LOG_LOOKBACK_DAYS, addDays, addMonths, formatMoney, formatMonth, isMonth, kindLabel, monthEnd, monthOf, monthStart,
-  needsLogging, summarizeMonth, type Occurrence,
+  needsLogging, summarizeMonth, summarizePayments, type Occurrence,
 } from "@/lib/earnings-core";
 import { todayISO } from "@/lib/format";
 
@@ -49,16 +50,26 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/earnings"
   const first = monthStart(ym);
   const last = monthEnd(ym);
   const lookback = addDays(today, -LOG_LOOKBACK_DAYS);
-  const { engagements, occurrences } = await loadCalendar(
-    user.id,
-    first < lookback ? first : lookback,
-    last > today ? last : today,
-  );
+  const [{ engagements, occurrences }, all, payments] = await Promise.all([
+    loadCalendar(user.id, first < lookback ? first : lookback, last > today ? last : today),
+    listEngagements(user.id), // archived ones too: they may still owe money
+    listPayments(user.id, ym),
+  ]);
 
-  if (!engagements.length) return <Empty />;
+  if (!all.length) return <Empty />;
 
   const byId = new Map(engagements.map((e) => [e.id, e]));
   const { rows, totals } = summarizeMonth(engagements, occurrences, ym, today);
+  const paid = summarizePayments(rows, payments);
+  // A currency can have payments but no work this month (e.g. paid in advance).
+  const cards = [...totals];
+  for (const currency of paid.totals.keys()) {
+    if (!cards.some((t) => t.currency === currency)) cards.push({ currency, earned: 0, projected: 0 });
+  }
+  if (!cards.length) cards.push({ currency: all[0].currency, earned: 0, projected: 0 });
+  const payers = all.map((e) => ({
+    id: e.id, name: e.name, currency: e.currency, archived: e.archived, due: paid.due.get(e.id) ?? 0,
+  }));
   const toLog = occurrences.filter((o) => o.date >= lookback && needsLogging(byId.get(o.engagement_id)!, o, today));
   const todays = occurrences.filter((o) => o.date === today);
 
@@ -75,7 +86,8 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/earnings"
       </nav>
 
       {/* Totals, one card per currency */}
-      {(totals.length ? totals : [{ currency: engagements[0].currency, earned: 0, projected: 0 }]).map((t) => {
+      {cards.map((t) => {
+        const { received, due } = paid.totals.get(t.currency) ?? { received: 0, due: 0 };
         const pct = t.projected > 0 ? Math.min(100, Math.round((t.earned / t.projected) * 100)) : 0;
         return (
           <section key={t.currency} className="rounded-3xl bg-ink p-6 text-paper">
@@ -91,9 +103,23 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/earnings"
                 </p>
               </>
             )}
+            {(received > 0 || due > 0) && (
+              <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-paper/15 pt-4">
+                <div>
+                  <dt className="text-sm text-paper/70">Received</dt>
+                  <dd className="text-lg font-bold">{formatMoney(received, t.currency)}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-paper/70">Still to receive</dt>
+                  <dd className="text-lg font-bold">{formatMoney(due, t.currency)}</dd>
+                </div>
+              </dl>
+            )}
           </section>
         );
       })}
+
+      <Payments key={ym} month={ym} payments={payments} engagements={payers} />
 
       {/* Needs logging */}
       {ym === current && toLog.length > 0 && (
@@ -138,6 +164,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/earnings"
                       {kindLabel(r.engagement.kind)}
                       {r.engagement.kind !== "salary" && ` · ${r.done}/${r.sessions} done`}
                       {r.toLog > 0 && ` · ${r.toLog} to log`}
+                      {paid.received.has(r.engagement.id) && ` · ${formatMoney(paid.received.get(r.engagement.id)!, r.engagement.currency)} received`}
                     </span>
                   </span>
                   <span className="text-right">
@@ -147,6 +174,14 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/earnings"
                     )}
                   </span>
                 </Link>
+                {/* Only once something is logged (or salary earned) */}
+                {r.earned > 0 && (
+                  <div className="px-5 pb-4">
+                    {paid.due.get(r.engagement.id)
+                      ? <ReceivedPaymentButton month={ym} engagementId={r.engagement.id} engagements={payers} />
+                      : <p className="text-sm font-semibold">✓ Paid in full</p>}
+                  </div>
+                )}
               </li>
             ))}
           </ul>

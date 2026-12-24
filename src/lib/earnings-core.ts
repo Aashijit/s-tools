@@ -74,6 +74,20 @@ export type Session = {
   notes: string | null;
 };
 
+/** Money received for an engagement, for one month's work. */
+export type Payment = {
+  id: string;
+  engagement_id: string;
+  name: string;
+  color: string;
+  currency: string;
+  amount: number;
+  received_on: string;
+  /** YYYY-MM */
+  for_month: string;
+  notes: string | null;
+};
+
 /** One block of work on one day: a planned slot, possibly with saved actuals, or a one-off shift. */
 export type Occurrence = {
   key: string;
@@ -416,6 +430,33 @@ export function summarizeMonth(engagements: Engagement[], occurrences: Occurrenc
     rows: list,
     totals: [...totals.entries()].map(([currency, t]) => ({ currency, ...t })),
   };
+}
+
+/**
+ * What was received for a month and what is still due. Due is worked out per engagement,
+ * so one that paid extra doesn't hide another that hasn't paid. `payments` must be the month's.
+ */
+export function summarizePayments(rows: EngagementTotal[], payments: Payment[]) {
+  const received = new Map<string, number>();
+  const totals = new Map<string, { received: number; due: number }>();
+  const total = (currency: string) => {
+    let t = totals.get(currency);
+    if (!t) totals.set(currency, (t = { received: 0, due: 0 }));
+    return t;
+  };
+  for (const p of payments) {
+    received.set(p.engagement_id, round2((received.get(p.engagement_id) ?? 0) + p.amount));
+    const t = total(p.currency);
+    t.received = round2(t.received + p.amount);
+  }
+  const due = new Map<string, number>();
+  for (const r of rows) {
+    const d = round2(Math.max(0, r.earned - (received.get(r.engagement.id) ?? 0)));
+    due.set(r.engagement.id, d);
+    const t = total(r.engagement.currency);
+    t.due = round2(t.due + d);
+  }
+  return { received, due, totals };
 }
 
 /** A past block still marked planned, on an engagement that is paid per session. */
