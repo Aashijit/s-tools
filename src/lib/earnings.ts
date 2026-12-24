@@ -3,8 +3,8 @@ import type { PoolClient } from "pg";
 import { sql, sqlOne, transaction } from "./db";
 import { isUuid } from "./documents";
 import {
-  COLORS, DEFAULT_CURRENCY, KINDS, activeOn, addDays, expand, formatDay, formatTimeRange, isISODate, isTime,
-  overlappingPairs, sessionAmount, type Engagement, type Kind, type NextDates, type Occurrence, type Session, type SessionStatus,
+  COLORS, DEFAULT_CURRENCY, KINDS, activeOn, addDays, expand, formatDay, formatTimeRange, isISODate, isMonth, isTime,
+  monthStart, overlappingPairs, sessionAmount, type Engagement, type Kind, type NextDates, type Occurrence, type Payment, type Session, type SessionStatus,
 } from "./earnings-core";
 
 /* ───────────────────────── Reads ───────────────────────── */
@@ -555,6 +555,82 @@ export async function deleteSession(userId: string, id: string) {
   const res = await sql<{ id: string }>(
     `DELETE FROM engagement_sessions x USING engagements e
       WHERE x.id = $1 AND x.engagement_id = e.id AND e.user_id = $2 RETURNING x.id`,
+    [id, userId],
+  );
+  return res.length > 0;
+}
+
+/* ───────────────────────── Payments received ───────────────────────── */
+
+/** Payments for one month's work, whenever they arrived. */
+export async function listPayments(userId: string, ym: string) {
+  return sql<Payment>(
+    `SELECT p.id, p.engagement_id, e.name, e.color, e.currency, p.amount, p.received_on,
+            to_char(p.for_month, 'YYYY-MM') AS for_month, p.notes
+       FROM engagement_payments p JOIN engagements e ON e.id = p.engagement_id
+      WHERE e.user_id = $1 AND p.for_month = $2
+      ORDER BY p.received_on DESC, p.created_at DESC`,
+    [userId, monthStart(ym)],
+  );
+}
+
+export type PaymentInput = {
+  id: string | null;
+  engagement_id: string;
+  amount: number;
+  received_on: string;
+  for_month: string;
+  notes: string | null;
+};
+
+export function parsePaymentInput(body: unknown, today: string): Parsed<PaymentInput> {
+  if (!body || typeof body !== "object") return { ok: false, error: "Invalid request" };
+  const b = body as Record<string, unknown>;
+  if (b.id != null && !(typeof b.id === "string" && isUuid(b.id))) return { ok: false, error: "Payment not found" };
+  if (typeof b.engagement_id !== "string" || !isUuid(b.engagement_id)) return { ok: false, error: "Choose who paid you" };
+  const amount = b.amount === "" || b.amount == null ? NaN : Math.round(Number(b.amount) * 100) / 100;
+  if (!(amount > 0 && amount < MAX_MONEY)) return { ok: false, error: "Enter the amount you received" };
+  if (!isISODate(b.received_on)) return { ok: false, error: "Enter the date as dd/mm/yyyy" };
+  // One day of slack: the user's timezone may already be on tomorrow's date.
+  if (b.received_on > addDays(today, 1)) return { ok: false, error: "The date received can’t be in the future" };
+  if (!isMonth(b.for_month)) return { ok: false, error: "Choose the month this payment is for" };
+  return {
+    ok: true,
+    data: {
+      id: b.id ?? null, engagement_id: b.engagement_id, amount, received_on: b.received_on, for_month: b.for_month,
+      notes: typeof b.notes === "string" ? b.notes.trim().slice(0, 2000) || null : null,
+    },
+  };
+}
+
+export async function savePayment(userId: string, p: PaymentInput): Promise<Parsed<{ id: string }>> {
+  const values = [userId, p.engagement_id, p.amount, p.received_on, monthStart(p.for_month), p.notes];
+  if (p.id) {
+    // Both the payment's current engagement and the new one must be the user's.
+    const row = await sqlOne<{ id: string }>(
+      `UPDATE engagement_payments p
+          SET engagement_id = n.id, amount = $3, received_on = $4, for_month = $5, notes = $6, updated_at = now()
+         FROM engagements o, engagements n
+        WHERE p.id = $7 AND o.id = p.engagement_id AND o.user_id = $1 AND n.id = $2 AND n.user_id = $1
+        RETURNING p.id`,
+      [...values, p.id],
+    );
+    return row ? { ok: true, data: row } : { ok: false, error: "Payment not found" };
+  }
+  const row = await sqlOne<{ id: string }>(
+    `INSERT INTO engagement_payments (engagement_id, amount, received_on, for_month, notes)
+     SELECT e.id, $3, $4, $5, $6 FROM engagements e WHERE e.id = $2 AND e.user_id = $1
+     RETURNING id`,
+    values,
+  );
+  return row ? { ok: true, data: row } : { ok: false, error: "Engagement not found" };
+}
+
+export async function deletePayment(userId: string, id: string) {
+  if (!isUuid(id)) return false;
+  const res = await sql<{ id: string }>(
+    `DELETE FROM engagement_payments p USING engagements e
+      WHERE p.id = $1 AND p.engagement_id = e.id AND e.user_id = $2 RETURNING p.id`,
     [id, userId],
   );
   return res.length > 0;
