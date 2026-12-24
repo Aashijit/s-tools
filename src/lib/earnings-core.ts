@@ -438,9 +438,22 @@ export function occurrenceSpan(o: Pick<Occurrence, "date" | "start_time" | "end_
 export const hasEnded = (o: Pick<Occurrence, "date" | "start_time" | "end_time">, now: Now) =>
   occurrenceSpan(o).end <= stamp(now.date, now.min);
 
-/** e.g. ["Mon, Thu · 17:00–20:00", "Sat · 10:00–13:00"]. */
-export function scheduleSummary(e: Pick<Engagement, "is_recurring" | "slots">) {
-  if (!e.is_recurring) return ["Specific dates"];
+/** The next planned date of an engagement that has sessions; null when none is coming up. */
+export type NextDates = Map<string, string | null>;
+
+/**
+ * e.g. ["Mon, Thu · 17:00–20:00", "Sat · 10:00–13:00"], or for specific dates
+ * ["Next: 26 Dec"], ["No upcoming dates"] or ["No dates added"].
+ */
+export function scheduleSummary(e: Pick<Engagement, "id" | "is_recurring" | "slots" | "archived">, nextDates: NextDates, today: string) {
+  if (!e.is_recurring) {
+    if (e.archived) return ["Specific dates"];
+    const next = nextDates.get(e.id);
+    if (next === undefined) return ["No dates added"];
+    if (next === null) return ["No upcoming dates"];
+    const sameYear = next.slice(0, 4) === today.slice(0, 4);
+    return [`Next: ${formatDay(next, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" })}`];
+  }
   const groups = new Map<string, number[]>();
   for (const s of e.slots) {
     const k = formatTimeRange(s.start_time, s.end_time);

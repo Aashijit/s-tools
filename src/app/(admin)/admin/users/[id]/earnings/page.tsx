@@ -7,7 +7,7 @@ import { Bar } from "@/components/Skeleton";
 import { ChevronLeft, ChevronRight } from "@/components/icons";
 import { getAdminUser, logAdminView } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth";
-import { listEngagements, loadCalendar } from "@/lib/earnings";
+import { listEngagements, loadCalendar, nextDates } from "@/lib/earnings";
 import {
   addMonths, formatMoney, formatMonth, isMonth, kindLabel, monthEnd, monthOf, monthStart,
   rateSummary, scheduleSummary, summarizeMonth,
@@ -32,9 +32,10 @@ async function EarningsView({ params, searchParams }: PageProps<"/admin/users/[i
   const today = todayISO();
   const current = monthOf(today);
   const ym = isMonth(sp.month) ? sp.month : current;
-  const [{ engagements, occurrences }, all] = await Promise.all([
+  const [{ engagements, occurrences }, all, dates] = await Promise.all([
     loadCalendar(owner.id, monthStart(ym), monthEnd(ym)),
     listEngagements(owner.id),
+    nextDates(owner.id, today),
   ]);
   await logAdminView(admin, "view_earnings", owner.id);
   const { rows, totals } = summarizeMonth(engagements, occurrences, ym, today);
@@ -103,7 +104,7 @@ async function EarningsView({ params, searchParams }: PageProps<"/admin/users/[i
                   <span className="min-w-0 flex-1 text-sm">
                     <span className="block text-base font-semibold">{e.name}{e.archived && <span className="font-normal text-mute"> · archived</span>}</span>
                     <span className="block text-mute">{kindLabel(e.kind)} · {rateSummary(e)}</span>
-                    <span className="block text-mute">{scheduleSummary(e).join(" · ")}</span>
+                    <span className="block text-mute">{scheduleSummary(e, dates, today).join(" · ")}</span>
                     <span className="block text-mute">From {formatDate(e.start_date)}{e.end_date ? ` to ${formatDate(e.end_date)}` : ""}</span>
                   </span>
                 </li>

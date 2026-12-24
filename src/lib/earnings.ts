@@ -4,7 +4,7 @@ import { sql, sqlOne, transaction } from "./db";
 import { isUuid } from "./documents";
 import {
   COLORS, DEFAULT_CURRENCY, KINDS, activeOn, addDays, expand, formatDay, formatTimeRange, isISODate, isTime,
-  overlappingPairs, sessionAmount, type Engagement, type Kind, type Session, type SessionStatus,
+  overlappingPairs, sessionAmount, type Engagement, type Kind, type NextDates, type Session, type SessionStatus,
 } from "./earnings-core";
 
 /* ───────────────────────── Reads ───────────────────────── */
@@ -32,6 +32,18 @@ export async function listEngagements(userId: string, opts: { archived?: boolean
       ORDER BY e.archived, lower(e.name)`,
     opts.archived === undefined ? [userId] : [userId, opts.archived],
   );
+}
+
+/** Next planned date per engagement, for the lists. Engagements without any saved session are left out. */
+export async function nextDates(userId: string, today: string): Promise<NextDates> {
+  const rows = await sql<{ engagement_id: string; next: string | null }>(
+    `SELECT x.engagement_id, min(x.date) FILTER (WHERE x.status = 'planned' AND x.date >= $2) AS next
+       FROM engagement_sessions x JOIN engagements e ON e.id = x.engagement_id
+      WHERE e.user_id = $1
+      GROUP BY x.engagement_id`,
+    [userId, today],
+  );
+  return new Map(rows.map((r) => [r.engagement_id, r.next]));
 }
 
 export async function getEngagement(userId: string, id: string) {

@@ -14,7 +14,8 @@ import {
 /* ───────────────────────── Types ───────────────────────── */
 
 type Group = { key: string; days: number[]; start: string; end: string };
-type Shift = { key: string; date: string; start: string; end: string };
+/** `auto`: the row a new engagement starts with; its date follows "Starts on" until it is changed. */
+type Shift = { key: string; date: string; start: string; end: string; auto?: boolean };
 export type ParentOption = { id: string; name: string };
 
 const uid = () => Math.random().toString(36).slice(2);
@@ -86,6 +87,7 @@ export function EngagementForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<string[] | null>(null);
+  const [noDates, setNoDates] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
@@ -98,18 +100,32 @@ export function EngagementForm({
   const touch = () => {
     setDirty(true);
     setConflicts(null);
+    setNoDates(false);
   };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => {
     setF((p) => ({ ...p, [k]: v }));
+    if (k === "start_date") setShifts((ss) => ss.map((s) => (s.auto ? { ...s, date: String(v) } : s)));
     touch();
   };
+
+  function chooseRecurring(on: boolean, k: Kind = kind) {
+    setRecurring(on);
+    // Specific dates need at least one date: start a new engagement with its first day filled in.
+    if (!on && !editing) {
+      setShifts((ss) => (ss.length ? ss : [{ key: uid(), date: f.start_date, start: DEFAULT_TIMES[k][0], end: DEFAULT_TIMES[k][1], auto: true }]));
+    }
+    touch();
+  }
 
   function chooseKind(k: Kind) {
     if (k === kind) return;
     // Move untouched default times along with the kind (17–20 for a chamber, 9–17 for a duty…).
     const [os, oe] = DEFAULT_TIMES[kind];
     setGroups((gs) => gs.map((g) => (g.start === os && g.end === oe ? { ...g, start: DEFAULT_TIMES[k][0], end: DEFAULT_TIMES[k][1] } : g)));
-    if (!editing) setRecurring(k !== "ot");
+    if (!editing) {
+      setShifts((ss) => ss.map((s) => (s.start === os && s.end === oe ? { ...s, start: DEFAULT_TIMES[k][0], end: DEFAULT_TIMES[k][1] } : s)));
+      chooseRecurring(k !== "ot", k);
+    }
     setKind(k);
     touch();
   }
@@ -170,6 +186,10 @@ export function EngagementForm({
     }
     if (isRecurring && kind !== "salary" && !slots.length) {
       setError("Pick at least one day of the week.");
+      return;
+    }
+    if (!isRecurring && !shifts.length && !initial?.archived && !force) {
+      setNoDates(true);
       return;
     }
     setBusy(true);
@@ -319,7 +339,7 @@ export function EngagementForm({
         <SectionTitle title={kind === "salary" ? "Duty hours" : "When"} note={kind === "salary" ? "optional" : undefined} />
         {kind !== "salary" && (
           <Segmented label="Does it repeat?" value={recurring ? "yes" : "no"}
-            onChange={(v) => { setRecurring(v === "yes"); touch(); }}
+            onChange={(v) => chooseRecurring(v === "yes")}
             options={[{ value: "yes", label: "Every week" }, { value: "no", label: "Specific dates" }]} />
         )}
 
@@ -369,7 +389,7 @@ export function EngagementForm({
               <div key={s.key} className="card space-y-3 p-4">
                 <div className="flex items-center gap-2">
                   <DateInput label={`Date of shift ${i + 1}`} value={s.date} min={editing ? today : f.start_date}
-                    onChange={(v) => updateShift(s.key, { date: v })} className="min-w-0 flex-1" />
+                    onChange={(v) => updateShift(s.key, { date: v, auto: false })} className="min-w-0 flex-1" />
                   <button type="button" onClick={() => { setShifts((ss) => ss.filter((x) => x.key !== s.key)); touch(); }}
                     className="btn btn-ghost btn-icon" aria-label={`Remove shift ${i + 1}`}>
                     <TrashIcon size={18} />
@@ -436,10 +456,18 @@ export function EngagementForm({
               </ul>
             </div>
           )}
+          {noDates && (
+            <div role="alert" className="mb-3 rounded-2xl bg-sun-soft px-4 py-3 text-sm">
+              <p className="flex items-center gap-2 font-semibold"><AlertIcon size={18} /> {editing ? "No upcoming dates" : "No dates added"}</p>
+              <p className="mt-1.5">
+                {editing ? "Nothing new" : "This engagement"} won’t appear on your dashboard or calendar until you add a date.
+              </p>
+            </div>
+          )}
           {error && <p role="alert" className="mb-3 rounded-2xl bg-sun-soft px-4 py-3 text-sm font-medium">{error}</p>}
           <div className="grid grid-cols-[1fr_2fr] gap-3">
             <Link href="/earnings/engagements" className="btn btn-outline">Cancel</Link>
-            {conflicts ? (
+            {conflicts || noDates ? (
               <button type="button" disabled={busy} onClick={() => save(undefined, true)} className="btn btn-sun">
                 {busy ? "Saving…" : "Save anyway"}
               </button>
