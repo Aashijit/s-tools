@@ -13,7 +13,7 @@ export function AdminNav({ current }: { current: (typeof NAV)[number]["key"] | n
     <header className="sticky top-0 z-20 -mx-5 mb-6 border-b-2 border-line bg-paper/95 px-5 pt-[env(safe-area-inset-top)] backdrop-blur">
       <div className="flex min-h-14 items-center gap-3">
         <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-sun">Admin</span>
-        <span className="flex-1 text-sm text-mute">Read-only · every view is logged</span>
+        <span className="flex-1 text-sm text-mute">Every view and change is logged</span>
         <Link href="/" className="text-sm font-semibold underline underline-offset-4">Back to app</Link>
       </div>
       <nav className="-mb-0.5 flex gap-1 overflow-x-auto" aria-label="Admin">

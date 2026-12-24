@@ -94,9 +94,10 @@ src/components/       UI (BottomNav, DocumentCard, documents/* form, search, fil
 
 ## Admin
 
-Admins see a read-only dashboard at `/admin`: engagements running now, totals, weekly sign-ups and activity, every user
-with their documents, patients (records, prescriptions, PDFs) and earnings. Nothing can be edited
-there. Every admin page view and file open is written to `admin_audit_log` and shown under
+Admins see a dashboard at `/admin`: engagements running now, totals, weekly sign-ups and activity, every user
+with their documents, patients (records, prescriptions, PDFs) and earnings. The only thing
+admins can change is adding a planned shift to a user's engagement (**Add a shift** on the user's page).
+Every admin page view, file open and added shift is written to `admin_audit_log` and shown under
 **Audit log**. Non-admins get a 404 (checked in `src/proxy.ts` and again in each page and API route).
 
 Admin is a flag on an existing account (`users.is_admin`), set only from the command line:
